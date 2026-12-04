@@ -1,0 +1,84 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import path from 'node:path';
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import * as pdf from '../core/pdf.js';
+import * as image from '../core/image.js';
+import * as media from '../core/media.js';
+
+const root = path.join(import.meta.dirname, '..');
+let win;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1240, height: 820, minWidth: 900, minHeight: 600,
+    title: 'Neo Toolkit',
+    backgroundColor: '#F6F6F4',
+    webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(root, 'dist', 'index.html'));
+  // links never open inside the app
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+}
+
+const FILTERS = {
+  pdf: [{ name: 'PDF', extensions: ['pdf'] }],
+  image: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+  jpg: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }],
+  video: [{ name: 'Video', extensions: ['mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi'] }],
+  convert: [{ name: 'Video or audio', extensions: ['mp4', 'mkv', 'm4a', 'mov'] }],
+  audio: [{ name: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'aac', 'flac', 'ogg'] }],
+};
+
+ipcMain.handle('pick', async (_e, { kind, multi }) => {
+  const r = await dialog.showOpenDialog(win, { properties: multi ? ['openFile', 'multiSelections'] : ['openFile'], filters: FILTERS[kind] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('exts', (_e, kind) => FILTERS[kind][0].extensions);
+ipcMain.handle('stat', (_e, file) => ({ path: file, name: path.basename(file), size: fs.statSync(file).size, ext: path.extname(file).slice(1).toLowerCase() }));
+ipcMain.handle('reveal', (_e, file) => shell.showItemInFolder(file));
+ipcMain.handle('pdf:info', (_e, file, password) => pdf.info(file, password));
+ipcMain.handle('pdf:thumbs', (_e, file, pages, width) => pdf.thumbs(file, pages, width));
+ipcMain.handle('media:probe', async (_e, file) => ({ ...(await media.probe(file)), url: pathToFileURL(file).href }));
+ipcMain.handle('media:waveform', (_e, file) => media.waveform(file));
+
+const each = async (files, fn, send) => {
+  const out = { outputs: [], warnings: [], rows: [] };
+  for (const [i, file] of files.entries()) {
+    const r = await fn(file, (p) => send((i + Math.min(1, Math.max(0, p))) / files.length));
+    out.outputs.push(...r.outputs);
+    if (r.folder) out.folder = r.folder;
+    if (r.warning) out.warnings.push(`${path.basename(file)}: ${r.warning}`);
+    if (r.before != null) out.rows.push({ name: path.basename(file), before: r.before, after: r.after });
+    send((i + 1) / files.length);
+  }
+  return out;
+};
+
+const JOBS = {
+  'pdf-compress': (a, send) => each(a.files, (file) => pdf.compress({ file, level: a.level, targetKB: a.target }), send),
+  'pdf-combine': (a) => pdf.combine({ files: a.files }),
+  'pdf-split': (a) => pdf.split({ file: a.file, ends: a.ends }),
+  'pdf-unlock': (a, send) => each(a.files, (file) => pdf.unlock({ file, password: a.password }), send),
+  'pdf-jpg': (a, send) => (a.dir === 'jpg2pdf' ? pdf.fromImages({ files: a.files }) : each(a.files, (file) => pdf.toJpg({ file }), send)),
+  'pdf-pages': (a) => pdf.rearrange({ file: a.file, pages: a.pages }),
+  'img-compress': (a, send) => each(a.files, (file) => image.compress({ file, level: a.level, targetKB: a.target }), send),
+  'vid-compress': (a, send) => each(a.files, (file, p) => media.compressVideo({ file, level: a.level, targetMB: a.target }, p), send),
+  'vid-convert': (a, send) => each(a.files, (file, p) => media.convert({ file, to: a.to }, p), send),
+  trim: (a, send) => media.trim({ file: a.file, parts: a.parts }, send),
+};
+
+ipcMain.handle('job', async (e, tool, args) => {
+  const send = (p) => { if (!e.sender.isDestroyed()) e.sender.send('progress', p); };
+  try {
+    const r = await JOBS[tool](args, send);
+    return { ok: true, outputs: r.outputs, warnings: r.warnings ?? (r.warning ? [r.warning] : []), rows: r.rows ?? [], folder: r.folder };
+  } catch (err) {
+    return { ok: false, error: err.message, code: err.code };
+  }
+});
+
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => app.quit());

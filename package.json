@@ -1,0 +1,76 @@
+{
+  "name": "neo-toolkit",
+  "version": "0.1.0",
+  "description": "Offline PDF, video, image and audio utilities for Neo Academy staff",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "test": "node --test test/smoke.mjs",
+    "dist:mac": "vite build && electron-builder --mac --publish never",
+    "dist:win": "vite build && electron-builder --win --publish never",
+    "test:app": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "mupdf": "^1.28.6",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.1"
+  },
+  "type": "module",
+  "author": "Neo Academy",
+  "build": {
+    "appId": "id.neoacademy.toolkit",
+    "productName": "Neo Toolkit",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "core/**",
+      "package.json",
+      "!test",
+      "!release",
+      "!build",
+      "!src",
+      "!**/*.br",
+      "!node_modules/pdf-lib/src",
+      "!node_modules/pdf-lib/es",
+      "!node_modules/pdf-lib/dist",
+      "!node_modules/pdf-lib/ts3.4"
+    ],
+    "asarUnpack": [
+      "**/node_modules/ffmpeg-static/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**"
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "identity": null,
+      "category": "public.app-category.utilities"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "afterPack": "build/adhoc-sign.cjs"
+  }
+}
