@@ -35,9 +35,12 @@ jobs:
             release/*.dmg
             release/*.exe
           if-no-files-found: error
-      - if: startsWith(github.ref, 'refs/tags/')
+      # The Mac files of a release are signed and uploaded from a Mac (npm run release:mac);
+      # an unsigned Mac build cannot update an installed app, so only Windows is attached here.
+      - if: startsWith(github.ref, 'refs/tags/') && runner.os == 'Windows'
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release/*.dmg
             release/*.exe
+            release/*.exe.blockmap
+            release/latest.yml

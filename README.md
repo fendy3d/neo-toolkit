@@ -18,19 +18,30 @@ npm test           # every tool, on generated sample files
 npm run test:app   # drives the real app window through every tool (run npm test first)
 ```
 
-## Build installers
+## Updates
+
+Installed apps update themselves. The app checks the GitHub releases of this repo when it starts and every few hours, downloads a newer version in the background and installs it the next time the app is quit. The bottom of the sidebar shows the version, a "Check for updates" button and, once a download has finished, "Restart to update". Staff install once and never need another installer.
+
+## Releasing a new version
+
+On the Mac that holds the Developer ID certificate:
+
+1. Raise `version` in `package.json` (and run `npm i --package-lock-only`), commit and push.
+2. Run `npm run release:mac`.
+
+That builds, signs and notarizes the Mac app, then creates the GitHub release `vX.Y.Z` with the Mac files. Creating the release starts the "Build installers" GitHub Action, which adds the Windows installer a few minutes later. Installed apps pick the new version up from there.
+
+One-time setup on that Mac: the Developer ID certificate in the keychain, a notarization login saved with `xcrun notarytool store-credentials "neo-notary" --team-id 7SSX6S83U8`, and the `gh` command signed in. If Apple's notarization service times out, run the command again.
+
+## Build installers without releasing
 
 ```bash
 npm run dist:mac          # release/*.dmg, unsigned  (run on a Mac)
-npm run dist:mac:signed   # release/*.dmg, signed and notarized (see below)
+npm run dist:mac:signed   # release/*.dmg and *.zip, signed and notarized
 npm run dist:win          # release/*.exe  (run on Windows)
 ```
 
-The "Build installers" GitHub Action builds both. Run it by hand from the Actions tab, or push a tag such as `v0.1.0` to also attach the installers to a release.
-
-`dist:mac:signed` signs the app and the installer with the Developer ID certificate in the keychain and has Apple notarize both, so the installer opens on a Mac without a security warning. It needs that certificate on the Mac and a notarization login saved once with `xcrun notarytool store-credentials "neo-notary" --team-id 7SSX6S83U8`. If Apple's service times out, run it again.
-
-The installers from `dist:mac`, `dist:win` and the GitHub Action are not code-signed, so macOS and Windows show a warning the first time the app is opened.
+The Windows installer is not code-signed, so Windows shows an "unknown publisher" warning the first time it is installed (More info, then Run anyway). Updates after that install without a warning. An unsigned Mac build (`dist:mac`, or the Mac build of the GitHub Action) cannot update itself; give staff the signed one.
 
 ## Layout
 
@@ -38,6 +49,6 @@ The installers from `dist:mac`, `dist:win` and the GitHub Action are not code-si
 - `electron/` the app window and the bridge between the UI and `core/`
 - `src/` the UI (React)
 
-## Licences of bundled components
+## Licence
 
-MuPDF is AGPL-3.0, and the bundled ffmpeg build is GPL. This is fine for an internal tool whose source is available to its users; review it before distributing the app outside Neo Academy.
+Neo Toolkit is released under the GNU AGPL-3.0 (see `LICENSE`). It bundles MuPDF (AGPL-3.0) and an ffmpeg build (GPL).

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Compress, Unlock, PdfJpg, Convert, Combine, Split, Pages, Trim } from './tools.jsx';
 
 const GROUPS = [
@@ -24,6 +24,28 @@ const GROUPS = [
 ];
 const ALL = GROUPS.flatMap((g) => g.items);
 
+/** Version and update status at the bottom of the sidebar. */
+function Updates() {
+  const [u, setU] = useState(null);
+  useEffect(() => { window.neo.updateState().then(setU); return window.neo.onUpdate(setU); }, []);
+  if (!u) return null;
+  const text = {
+    checking: 'Checking for updates…',
+    downloading: `Downloading version ${u.next}… ${u.percent ?? 0}%`,
+    ready: `Version ${u.next} is ready.`,
+    current: 'You have the latest version.',
+    error: u.message,
+  }[u.state];
+  return (
+    <div className="updates">
+      <div className="muted small">Version {u.version}</div>
+      {text && <div className={'small' + (u.state === 'error' ? ' bad' : '')} role="status">{text}</div>}
+      {u.state === 'ready' && <button className="btn strong" onClick={() => window.neo.installUpdate()}>Restart to update</button>}
+      {['idle', 'current', 'error'].includes(u.state) && <button className="btn" onClick={() => window.neo.checkUpdate()}>Check for updates</button>}
+    </div>
+  );
+}
+
 export default function App() {
   const [id, setId] = useState('pdf-compress');
   const cur = ALL.find((t) => t.id === id);
@@ -37,6 +59,7 @@ export default function App() {
             {g.items.map((t) => <button key={t.id} className="nav-item" aria-pressed={t.id === id} onClick={() => setId(t.id)}>{t.label}</button>)}
           </div>
         ))}
+        <Updates />
       </nav>
       <main className="main">
         <header className="head"><h1>{cur.title}</h1><p>{cur.desc}</p></header>

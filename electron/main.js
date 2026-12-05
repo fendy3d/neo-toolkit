@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import * as pdf from '../core/pdf.js';
 import * as image from '../core/image.js';
 import * as media from '../core/media.js';
+import { setupUpdates } from './update.js';
 
 const root = path.join(import.meta.dirname, '..');
 let win;
@@ -80,5 +81,5 @@ ipcMain.handle('job', async (e, tool, args) => {
   }
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => { createWindow(); setupUpdates(() => win); });
 app.on('window-all-closed', () => app.quit());

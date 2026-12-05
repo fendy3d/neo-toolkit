@@ -11,6 +11,14 @@ contextBridge.exposeInMainWorld('neo', {
   probe: (file) => ipcRenderer.invoke('media:probe', file),
   waveform: (file) => ipcRenderer.invoke('media:waveform', file),
   job: (tool, args) => ipcRenderer.invoke('job', tool, args),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdate: (cb) => {
+    const h = (_e, s) => cb(s);
+    ipcRenderer.on('update', h);
+    return () => ipcRenderer.removeListener('update', h);
+  },
   onProgress: (cb) => {
     const h = (_e, p) => cb(p);
     ipcRenderer.on('progress', h);
