@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron';
+import { app, dialog, ipcMain } from 'electron';
 import updater from 'electron-updater';
 
 const { autoUpdater } = updater;
@@ -34,6 +34,24 @@ export function setupUpdates(getWindow) {
     return state;
   };
 
+  // "Check for Updates…" in the app menu: same check, with the answer shown in a dialog.
+  const checkFromMenu = async () => {
+    const w = getWindow();
+    const say = (message, detail, buttons = ['OK']) => dialog.showMessageBox(w, { type: 'info', message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1 });
+    if (!app.isPackaged) return say('Updates are off in this development copy.', 'Install Neo Toolkit from its installer to get updates.');
+    if (state.state !== 'ready' && state.state !== 'downloading') {
+      await check(true);
+      // the check answers through events; wait for it to leave "checking"
+      for (let i = 0; i < 120 && state.state === 'checking'; i++) await new Promise((r) => setTimeout(r, 250));
+    }
+    if (state.state === 'ready') {
+      const r = await say(`Version ${state.next} is ready to install.`, 'Neo Toolkit will close and reopen. Finish or cancel any running job first.', ['Restart to update', 'Later']);
+      if (r.response === 0) autoUpdater.quitAndInstall();
+    } else if (state.state === 'downloading') await say(`Version ${state.next} is downloading.`, 'When it is ready, "Restart to update" appears at the bottom left of the window. It also installs by itself the next time you quit.');
+    else if (state.state === 'error') await say('Could not check for updates.', state.message);
+    else await say('Neo Toolkit is up to date.', `You have version ${app.getVersion()}, the latest.`);
+  };
+
   ipcMain.handle('update:state', () => state);
   ipcMain.handle('update:check', () => check(true));
   ipcMain.handle('update:install', () => { if (state.state === 'ready') autoUpdater.quitAndInstall(); });
@@ -42,6 +60,7 @@ export function setupUpdates(getWindow) {
     setTimeout(() => check(false), 5000);
     setInterval(() => check(false), 4 * 60 * 60 * 1000);
   }
+  return { checkFromMenu };
 }
 
 function friendly(e) {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -17,6 +17,7 @@ function createWindow() {
     backgroundColor: '#F6F6F4',
     webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
   });
+  win.setAutoHideMenuBar(true); // Windows: the menu stays hidden until Alt is pressed
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(root, 'dist', 'index.html'));
   // links never open inside the app
@@ -81,5 +82,23 @@ ipcMain.handle('job', async (e, tool, args) => {
   }
 });
 
-app.whenReady().then(() => { createWindow(); setupUpdates(() => win); });
+function buildMenu(checkForUpdates) {
+  const mac = process.platform === 'darwin';
+  const update = { label: 'Check for Updates…', click: checkForUpdates };
+  const about = { label: `About ${app.name}`, click: () => dialog.showMessageBox(win, { type: 'info', message: app.name, detail: `Version ${app.getVersion()}\nPDF, video, image and audio tools for Neo Academy staff.`, buttons: ['OK'] }) };
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ label: app.name, submenu: [about, update, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : [{ label: 'File', submenu: [{ role: 'quit' }] }]),
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }] },
+    { role: 'windowMenu' },
+    // on Windows there is no app menu, so About and updates live under Help
+    ...(mac ? [] : [{ label: 'Help', submenu: [update, about] }]),
+  ]));
+}
+
+app.whenReady().then(() => {
+  createWindow();
+  const { checkFromMenu } = setupUpdates(() => win);
+  buildMenu(checkFromMenu);
+});
 app.on('window-all-closed', () => app.quit());

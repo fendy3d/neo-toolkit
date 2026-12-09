@@ -1,6 +1,7 @@
 {
   "name": "neo-toolkit",
-  "version": "0.2.0",
+  "productName": "Neo Toolkit",
+  "version": "0.2.1",
   "description": "Offline PDF, video, image and audio utilities for Neo Academy staff",
   "private": true,
   "main": "electron/main.js",
@@ -12,7 +13,8 @@
     "dist:win": "vite build && electron-builder --win --publish never",
     "test:app": "node test/e2e.mjs",
     "dist:mac:signed": "vite build && electron-builder --mac --publish never -c.mac.identity=\"Fendy Lieanata (7SSX6S83U8)\" && node build/notarize-dmg.cjs",
-    "release:mac": "npm run dist:mac:signed && node build/release-mac.cjs"
+    "release:mac": "npm run dist:mac:signed && node build/release-mac.cjs",
+    "test:menu": "node test/menu.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
