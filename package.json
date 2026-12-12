@@ -1,7 +1,7 @@
 {
   "name": "neo-toolkit",
   "productName": "Neo Toolkit",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Offline PDF, video, image and audio utilities for Neo Academy staff",
   "private": true,
   "main": "electron/main.js",
