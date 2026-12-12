@@ -154,10 +154,19 @@ log('trim video:', (await done()).replace(/\n/g, ' '));
 await tool('Video', 'Convert');
 await choose([S('clip.mkv')]);
 await win.waitForTimeout(300);
-assert.deepEqual(await panel().locator('.pills button').allInnerTexts(), ['MP4', 'M4A']);
+assert.deepEqual(await panel().locator('.pills button').allInnerTexts(), ['MP4', 'MP3', 'M4A']);
+await panel().getByRole('button', { name: 'MP3', exact: true }).click();
+assert.equal(await panel().locator('.primary').innerText(), 'Convert to MP3');
 await shot('09-convert');
 await panel().locator('.primary').click();
-log('convert:', (await done()).replace(/\n/g, ' '));
+log('convert to mp3:', (await done()).replace(/\n/g, ' '));
+// a video with no sound does not stop the rest of the batch
+await choose([S('silent.mp4')]);
+await panel().locator('.primary').click();
+const batch = await done();
+assert.match(batch, /Saved 1 file/);
+assert.match(batch, /silent\.mp4: This video has no sound/);
+log('mp3 batch:', batch.replace(/\n/g, ' '));
 
 // 10 images
 await tool('Image', 'Compress');

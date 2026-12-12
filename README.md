@@ -5,7 +5,7 @@ Offline utilities for Neo Academy staff, for Mac and Windows. Files are processe
 | Group | Tools |
 |-------|-------|
 | PDF   | Compress (by strength or to a target KB), Combine, Split, Unlock, PDF ↔ JPG, Rearrange pages |
-| Video | Compress (by strength or to a target MB), Trim with a blade tool, Convert between MP4 / MKV / M4A |
+| Video | Compress (by strength or to a target MB), Trim with a blade tool, Convert between MP4 / MKV, or save the sound as MP3 / M4A |
 | Image | Compress JPG / PNG / WebP (by strength or to a target KB) |
 | Audio | Trim with a blade tool |
 

@@ -9,6 +9,7 @@ import * as mupdf from 'mupdf';
 import ffmpegStatic from 'ffmpeg-static';
 import { PDFDocument } from 'pdf-lib';
 import * as pdf from '../core/pdf.js';
+import { each, sizeOf } from '../core/util.js';
 import * as image from '../core/image.js';
 import * as media from '../core/media.js';
 
@@ -127,6 +128,34 @@ test('trim video and audio', async () => {
   assert.match(v.outputs[1], /part 3\)\.mkv$/);
   const a = await media.trim({ file: P('voice.m4a'), parts: [{ start: 5, end: 12 }] });
   assert.ok(Math.abs((await media.probe(a.outputs[0])).duration - 7) < 0.2);
+});
+
+test('convert to mp3', async () => {
+  const run = (args) => assert.equal(spawnSync(ffmpegStatic, ['-y', ...args]).status, 0);
+  const video = ['-f', 'lavfi', '-i', 'testsrc2=s=320x240:r=15:d=3'];
+  const tone = (f) => ['-f', 'lavfi', '-i', `sine=f=${f}:d=3`];
+  run([...video, '-c:v', 'libx264', P('silent.mp4')]);
+  run([...video, ...tone(440), ...tone(880), '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'aac', P('two.mkv')]);
+
+  const size = sizeOf(P('clip.mkv'));
+  for (const src of ['clip.mkv', 'voice.m4a']) {
+    const r = await media.convert({ file: P(src), to: 'mp3' });
+    assert.match(r.outputs[0], /\.mp3$/);
+    const meta = await media.probe(r.outputs[0]);
+    assert.ok(!meta.hasVideo && meta.hasAudio && meta.acodec === 'mp3');
+    assert.ok(Math.abs(meta.duration - (await media.probe(P(src))).duration) < 0.3);
+  }
+  assert.equal(sizeOf(P('clip.mkv')), size);
+  await assert.rejects(media.convert({ file: P('silent.mp4'), to: 'mp3' }), /no sound/);
+  assert.ok(!fs.existsSync(P('silent.mp3')));
+  assert.match((await media.convert({ file: P('two.mkv'), to: 'mp3' })).warning, /2 sound tracks/);
+
+  // in a batch, one unusable file does not stop the others
+  const fn = (file, p) => media.convert({ file, to: 'mp3' }, p);
+  const batch = await each([P('silent.mp4'), P('clip.mkv')], fn, undefined, { keepGoing: true });
+  assert.equal(batch.outputs.length, 1);
+  assert.match(batch.warnings[0], /silent\.mp4: .*no sound/);
+  await assert.rejects(each([P('silent.mp4'), P('silent.mp4')], fn, undefined, { keepGoing: true }), /None of the files/);
 });
 
 test('convert', async () => {

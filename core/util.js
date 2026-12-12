@@ -22,3 +22,27 @@ export function outDir(src, suffix) {
 }
 
 export const sizeOf = (p) => fs.statSync(p).size;
+
+/**
+ * Runs `fn` on each file and gathers the results. With `keepGoing`, a file that fails becomes a
+ * warning and the others still run; it only throws if nothing was saved at all.
+ */
+export async function each(files, fn, send = () => {}, { keepGoing = false } = {}) {
+  const out = { outputs: [], warnings: [], rows: [] };
+  for (const [i, file] of files.entries()) {
+    try {
+      const r = await fn(file, (p) => send((i + Math.min(1, Math.max(0, p))) / files.length));
+      out.outputs.push(...r.outputs);
+      if (r.folder) out.folder = r.folder;
+      if (r.warning) out.warnings.push(`${path.basename(file)}: ${r.warning}`);
+      if (r.before != null) out.rows.push({ name: path.basename(file), before: r.before, after: r.after });
+    } catch (e) {
+      if (!keepGoing) throw e;
+      if (files.length === 1) throw e;
+      out.warnings.push(`${path.basename(file)}: ${e.message}`);
+    }
+    send((i + 1) / files.length);
+  }
+  if (keepGoing && files.length && !out.outputs.length) throw new Error(`None of the files could be converted. ${out.warnings[0]}`);
+  return out;
+}

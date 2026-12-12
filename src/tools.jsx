@@ -133,20 +133,20 @@ export function Convert() {
   const [to, setTo] = useState('mp4');
   const present = [...new Set(files.files.map((f) => f.ext))];
   // a format every chosen file is already in is not offered
-  const options = ['mp4', 'mkv', 'm4a'].filter((f) => !(present.length === 1 && present[0] === f));
+  const options = ['mp4', 'mkv', 'mp3', 'm4a'].filter((f) => !(present.length === 1 && present[0] === f));
   const target = options.includes(to) ? to : options[0];
   const todo = files.files.filter((f) => f.ext !== target);
   return (
     <div className="cols">
       <section className="work">
-        <Drop files={files} text="Drop MP4, MKV or M4A files here" />
+        <Drop files={files} text="Drop videos or M4A files here" />
         <FileRows files={files} meta={(f) => f.ext.toUpperCase() + ' · ' + fmtSize(f.size)} />
       </section>
       <aside className="side">
         <div className="field">
           <div className="row label"><span className="grow">Convert to</span>{present.length === 1 && <span className="muted">{files.files.length > 1 ? 'These files are' : 'This file is'} already {present[0].toUpperCase()}</span>}</div>
           <div className="pills">{options.map((f) => <button key={f} aria-pressed={target === f} onClick={() => setTo(f)}>{f.toUpperCase()}</button>)}</div>
-          <p className="muted">{target === 'm4a' ? 'M4A keeps the sound only, without the picture.' : 'Picture and sound are kept as they are where the format allows, so this is fast.'}</p>
+          <p className="muted">{target === 'mp3' ? 'MP3 keeps the sound only, without the picture. It plays on almost any phone, computer or speaker.' : target === 'm4a' ? 'M4A keeps the sound only, without the picture.' : 'Picture and sound are kept as they are where the format allows, so this is fast.'}</p>
           {todo.length < files.files.length && <p className="muted">Files already in {target.toUpperCase()} are skipped.</p>}
         </div>
         <RunArea job={job} label={'Convert to ' + target.toUpperCase()} disabled={!todo.length} onRun={() => job.run('vid-convert', { files: todo.map((f) => f.path), to: target })} />

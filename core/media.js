@@ -52,7 +52,7 @@ export async function probe(file) {
   return {
     duration: d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0,
     size: sizeOf(file),
-    hasVideo: !!v, hasAudio: !!a,
+    hasVideo: !!v, hasAudio: !!a, audioTracks: streams.filter((l) => /: Audio: /.test(l)).length,
     width: dim ? Number(dim[1]) : undefined, height: dim ? Number(dim[2]) : undefined,
     vcodec: v ? /: Video: (\w+)/.exec(v)[1] : undefined, acodec: a ? /: Audio: (\w+)/.exec(a)[1] : undefined,
     ext: path.extname(file).slice(1).toLowerCase(),
@@ -148,10 +148,18 @@ export async function convert({ file, to }, onProgress = () => {}) {
   if (meta.ext === to) throw new Error(`This file is already ${to.toUpperCase()}.`);
   const out = outPath(file, '', '.' + to);
   const prog = (t) => onProgress(t / (meta.duration || 1));
+  // a failed run must not leave a half-written file beside the original
+  const save = (args) => ff(args, prog).catch((e) => { fs.rmSync(out, { force: true }); throw e; });
+  if (to === 'mp3') {
+    if (!meta.hasAudio) throw new Error('This video has no sound, so there is nothing to save as MP3.');
+    // first sound track only; this also leaves out pictures, subtitles and attached fonts
+    await save(['-i', file, '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', '-id3v2_version', '3', out]);
+    return { outputs: [out], warning: meta.audioTracks > 1 ? `This file has ${meta.audioTracks} sound tracks. Only the first one was saved.` : null };
+  }
   if (to === 'm4a') {
     if (!meta.hasAudio) throw new Error('This file has no sound to save.');
     const a = meta.acodec === 'aac' ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k'];
-    await ff(['-i', file, '-vn', ...a, out], prog);
+    await save(['-i', file, '-vn', ...a, out]);
     return { outputs: [out] };
   }
   const flags = to === 'mp4' ? ['-movflags', '+faststart'] : [];

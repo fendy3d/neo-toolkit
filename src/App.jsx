@@ -13,7 +13,7 @@ const GROUPS = [
   { name: 'Video', color: '#2F5BEA', tint: '#DFE7FD', items: [
     { id: 'vid-compress', label: 'Compress', title: 'Compress video', desc: 'Shrink a video while keeping it watchable. The result is an MP4.', el: <Compress tool="vid-compress" kind="video" drop="Drop videos here" action="Compress video" unit="MB" hint="25" /> },
     { id: 'vid-trim', label: 'Trim', title: 'Trim video', desc: 'Cut a video into parts and keep the ones you want.', el: <Trim kind="video" /> },
-    { id: 'vid-convert', label: 'Convert', title: 'Convert video', desc: 'Change between MP4, MKV and M4A.', el: <Convert /> },
+    { id: 'vid-convert', label: 'Convert', title: 'Convert video', desc: 'Change between MP4 and MKV, or keep just the sound as MP3 or M4A.', el: <Convert /> },
   ] },
   { name: 'Image', color: '#0F766E', tint: '#D5EFEB', items: [
     { id: 'img-compress', label: 'Compress', title: 'Compress images', desc: 'Make JPG, PNG and WebP pictures smaller, many at once.', el: <Compress tool="img-compress" kind="image" drop="Drop images here" action="Compress images" unit="KB" hint="300" /> },

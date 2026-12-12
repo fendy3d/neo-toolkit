@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import * as pdf from '../core/pdf.js';
 import * as image from '../core/image.js';
 import * as media from '../core/media.js';
+import { each } from '../core/util.js';
 import { setupUpdates } from './update.js';
 
 const root = path.join(import.meta.dirname, '..');
@@ -30,7 +31,7 @@ const FILTERS = {
   image: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
   jpg: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }],
   video: [{ name: 'Video', extensions: ['mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi'] }],
-  convert: [{ name: 'Video or audio', extensions: ['mp4', 'mkv', 'm4a', 'mov'] }],
+  convert: [{ name: 'Video or audio', extensions: ['mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'm4a'] }],
   audio: [{ name: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'aac', 'flac', 'ogg'] }],
 };
 
@@ -46,19 +47,6 @@ ipcMain.handle('pdf:thumbs', (_e, file, pages, width) => pdf.thumbs(file, pages,
 ipcMain.handle('media:probe', async (_e, file) => ({ ...(await media.probe(file)), url: pathToFileURL(file).href }));
 ipcMain.handle('media:waveform', (_e, file) => media.waveform(file));
 
-const each = async (files, fn, send) => {
-  const out = { outputs: [], warnings: [], rows: [] };
-  for (const [i, file] of files.entries()) {
-    const r = await fn(file, (p) => send((i + Math.min(1, Math.max(0, p))) / files.length));
-    out.outputs.push(...r.outputs);
-    if (r.folder) out.folder = r.folder;
-    if (r.warning) out.warnings.push(`${path.basename(file)}: ${r.warning}`);
-    if (r.before != null) out.rows.push({ name: path.basename(file), before: r.before, after: r.after });
-    send((i + 1) / files.length);
-  }
-  return out;
-};
-
 const JOBS = {
   'pdf-compress': (a, send) => each(a.files, (file) => pdf.compress({ file, level: a.level, targetKB: a.target }), send),
   'pdf-combine': (a) => pdf.combine({ files: a.files }),
@@ -68,7 +56,7 @@ const JOBS = {
   'pdf-pages': (a) => pdf.rearrange({ file: a.file, pages: a.pages }),
   'img-compress': (a, send) => each(a.files, (file) => image.compress({ file, level: a.level, targetKB: a.target }), send),
   'vid-compress': (a, send) => each(a.files, (file, p) => media.compressVideo({ file, level: a.level, targetMB: a.target }, p), send),
-  'vid-convert': (a, send) => each(a.files, (file, p) => media.convert({ file, to: a.to }, p), send),
+  'vid-convert': (a, send) => each(a.files, (file, p) => media.convert({ file, to: a.to }, p), send, { keepGoing: true }),
   trim: (a, send) => media.trim({ file: a.file, parts: a.parts }, send),
 };
 
