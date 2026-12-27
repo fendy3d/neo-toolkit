@@ -13,7 +13,7 @@ const GROUPS = [
   ] },
   { name: 'Scan', color: '#BE185D', tint: '#FBDCE8', items: [
     // rendered below: it has to know when it is on screen
-    { id: 'scan', label: 'Worksheets & books', title: 'Scan to PDF', desc: 'Photograph worksheets and books with the CZUR or any camera, clean them up and save a PDF.' },
+    { id: 'scan', label: 'Scan to PDF', title: 'Scan to PDF', desc: 'Photograph worksheets and books with the CZUR or any camera, clean them up and save a PDF.' },
   ] },
   { name: 'Video', color: '#2F5BEA', tint: '#DFE7FD', items: [
     { id: 'vid-compress', label: 'Compress', title: 'Compress video', desc: 'Shrink a video while keeping it watchable. The result is an MP4.', el: <Compress tool="vid-compress" kind="video" drop="Drop videos here" action="Compress video" unit="MB" hint="25" /> },

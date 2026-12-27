@@ -15,7 +15,8 @@
     "dist:mac:signed": "vite build && electron-builder --mac --publish never -c.mac.identity=\"Fendy Lieanata (7SSX6S83U8)\" && node build/notarize-dmg.cjs",
     "release:mac": "npm run dist:mac:signed && node build/release-mac.cjs",
     "test:menu": "node test/menu.mjs",
-    "check": "tsc"
+    "check": "tsc",
+    "test:scan": "node test/scan-e2e.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

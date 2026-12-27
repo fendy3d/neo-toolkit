@@ -5,6 +5,7 @@ Offline utilities for Neo Academy staff, for Mac and Windows. Files are processe
 | Group | Tools |
 |-------|-------|
 | PDF   | Compress (by strength or to a target KB), Combine, Split, Unlock, PDF ↔ JPG, Rearrange pages |
+| Scan  | Photograph worksheets and books with a document camera or webcam, crop and clean the pages, and save a PDF or JPEGs. Drafts stay on the computer. |
 | Video | Compress (by strength or to a target MB), Trim with a blade tool, Convert between MP4 / MKV, or save the sound as MP3 / M4A |
 | Image | Compress JPG / PNG / WebP (by strength or to a target KB) |
 | Audio | Trim with a blade tool |
@@ -16,6 +17,7 @@ npm install
 npm start          # build the UI and open the app
 npm test           # every tool, on generated sample files
 npm run test:app   # drives the real app window through every tool (run npm test first)
+npm run test:scan  # drives the scanner with a simulated camera (run npm run build first)
 ```
 
 ## Updates
