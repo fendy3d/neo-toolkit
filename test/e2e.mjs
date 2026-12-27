@@ -3,6 +3,7 @@
 import { _electron as electron } from 'playwright-core';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import assert from 'node:assert/strict';
 
 const root = path.join(import.meta.dirname, '..');
@@ -10,7 +11,8 @@ const S = (n) => path.join(root, 'test', 'out', n);
 const shots = process.argv[2];
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const exe = process.env.NEO_EXE; // set to test a packaged build
-const app = await electron.launch(exe ? { executablePath: exe } : { args: [root] });
+const env = { ...process.env, NEO_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'neo-e2e-')) };
+const app = await electron.launch(exe ? { executablePath: exe, env } : { args: [root], env });
 const win = await app.firstWindow();
 const errors = [];
 win.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -85,6 +87,7 @@ await panel().locator('#pw').fill('abc');
 await panel().locator('.primary').click();
 await win.waitForTimeout(500);
 log('unlock:', (await done()).replace(/\n/g, ' '));
+await shot('04-unlock');
 
 // 5 PDF <-> JPG both ways
 await tool('PDF', 'PDF ↔ JPG');
@@ -119,6 +122,7 @@ await panel().getByText('To a target size').click();
 await panel().locator('#target').fill('1');
 await panel().locator('.primary').click();
 log('video target 1MB:', (await done()).replace(/\n/g, ' '));
+await shot('07-video-compress');
 
 // 8 trim video with the blade
 await tool('Video', 'Trim');
@@ -175,6 +179,7 @@ await panel().getByText('To a target size').click();
 await panel().locator('#target').fill('200');
 await panel().locator('.primary').click();
 log('images target 200KB:', (await done()).replace(/\n/g, ' '));
+await shot('10-image-compress');
 
 // 11 trim audio
 await tool('Audio', 'Trim');

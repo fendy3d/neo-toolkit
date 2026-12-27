@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src file:; style-src 'self' 'unsafe-inline'">
+<!-- 'unsafe-eval': the scanner's page finder (OpenCV) builds functions from text when it starts. The window only ever loads files shipped with the app. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; connect-src 'self' data: blob:; img-src 'self' data: blob: file:; media-src blob: file:; style-src 'self' 'unsafe-inline'">
 <title>Neo Toolkit</title>
 </head>
 <body>

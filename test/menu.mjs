@@ -1,10 +1,13 @@
 // Checks the application menu: the app name is right and "Check for Updates…" is present.
 import { _electron } from 'playwright-core';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import assert from 'node:assert/strict';
 
 const root = path.join(import.meta.dirname, '..');
-const app = await _electron.launch(process.env.NEO_EXE ? { executablePath: process.env.NEO_EXE } : { args: [root] });
+const env = { ...process.env, NEO_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), 'neo-menu-')) };
+const app = await _electron.launch(process.env.NEO_EXE ? { executablePath: process.env.NEO_EXE, env } : { args: [root], env });
 await app.firstWindow(); // the menu is built right after the window is created
 const menu = await app.evaluate(({ Menu, app }) => ({
   name: app.name,

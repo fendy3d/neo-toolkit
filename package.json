@@ -2,7 +2,7 @@
   "name": "neo-toolkit",
   "productName": "Neo Toolkit",
   "version": "0.2.2",
-  "description": "Offline PDF, video, image and audio utilities for Neo Academy staff",
+  "description": "Offline scanning, PDF, video, image and audio utilities for Neo Academy staff",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -73,7 +73,12 @@
       ],
       "identity": null,
       "category": "public.app-category.utilities",
-      "notarize": false
+      "notarize": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Neo Toolkit uses the camera to scan worksheets and books."
+      }
     },
     "win": {
       "target": [

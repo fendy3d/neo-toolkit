@@ -1,6 +1,32 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+const scan = (name) => (...args) => ipcRenderer.invoke(`scan:${name}`, ...args);
+
 contextBridge.exposeInMainWorld('neo', {
+  platform: process.platform,
+  // the scanner; every call answers { ok, value } or { ok, error, code } (types in src/scan/neo.d.ts)
+  scan: {
+    list: scan('list'),
+    get: scan('get'),
+    put: scan('put'),
+    remove: scan('remove'),
+    getImage: scan('get-image'),
+    putImage: scan('put-image'),
+    removeImage: scan('remove-image'),
+    openFolder: scan('open-folder'),
+    exportBegin: scan('export-begin'),
+    exportPage: scan('export-page'),
+    exportFinish: scan('export-finish'),
+    exportCancel: scan('export-cancel'),
+    camera: scan('camera'),
+    cameraSettings: scan('camera-settings'),
+    setOpen: (open) => ipcRenderer.send('scan:open', open),
+    onClosing: (cb) => {
+      const h = async () => { try { await cb(); } finally { ipcRenderer.send('scan:closed'); } };
+      ipcRenderer.on('scan:closing', h);
+      return () => ipcRenderer.removeListener('scan:closing', h);
+    },
+  },
   pick: (kind, multi) => ipcRenderer.invoke('pick', { kind, multi }),
   exts: (kind) => ipcRenderer.invoke('exts', kind),
   stat: (file) => ipcRenderer.invoke('stat', file),

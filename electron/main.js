@@ -7,9 +7,21 @@ import * as image from '../core/image.js';
 import * as media from '../core/media.js';
 import { each } from '../core/util.js';
 import { setupUpdates } from './update.js';
+import { setupScan } from './scan.js';
 
 const root = path.join(import.meta.dirname, '..');
 let win;
+
+// Tests keep their drafts and settings away from the real ones.
+if (process.env.NEO_USER_DATA) app.setPath('userData', process.env.NEO_USER_DATA);
+// Two copies would write the same drafts: opening the app again brings the first one forward.
+const first = app.requestSingleInstanceLock();
+if (!first) app.quit();
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
 
 function createWindow() {
   win = new BrowserWindow({
@@ -70,23 +82,25 @@ ipcMain.handle('job', async (e, tool, args) => {
   }
 });
 
-function buildMenu(checkForUpdates) {
+function buildMenu(checkForUpdates, finishScan) {
   const mac = process.platform === 'darwin';
   const update = { label: 'Check for Updates…', click: checkForUpdates };
-  const about = { label: `About ${app.name}`, click: () => dialog.showMessageBox(win, { type: 'info', message: app.name, detail: `Version ${app.getVersion()}\nPDF, video, image and audio tools for Neo Academy staff.`, buttons: ['OK'] }) };
+  const about = { label: `About ${app.name}`, click: () => dialog.showMessageBox(win, { type: 'info', message: app.name, detail: `Version ${app.getVersion()}\nScanning, PDF, video, image and audio tools for Neo Academy staff.`, buttons: ['OK'] }) };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: app.name, submenu: [about, update, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : [{ label: 'File', submenu: [{ role: 'quit' }] }]),
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ label: 'Reload', accelerator: 'CmdOrCtrl+R', click: async () => { await finishScan(); win?.reload(); } }, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
     // on Windows there is no app menu, so About and updates live under Help
     ...(mac ? [] : [{ label: 'Help', submenu: [update, about] }]),
   ]));
 }
 
-app.whenReady().then(() => {
+if (first) app.whenReady().then(() => {
+  const scan = setupScan(() => win);
   createWindow();
-  const { checkFromMenu } = setupUpdates(() => win);
-  buildMenu(checkFromMenu);
+  scan.guard(win);
+  const { checkFromMenu } = setupUpdates(() => win, scan.finish);
+  buildMenu(checkFromMenu, scan.finish);
 });
 app.on('window-all-closed', () => app.quit());
