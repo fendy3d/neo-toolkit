@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   cleanFileBase,
-  doneText,
   exportFileName,
   exportPageSize,
   formatBytes,
@@ -15,16 +14,16 @@ describe("formatBytes", () => {
   it("uses one decimal in MB, KB for small files", () => {
     expect(formatBytes(3_565_158)).toBe("3.4 MB");
     expect(formatBytes(1024 * 1024)).toBe("1.0 MB");
+    expect(formatBytes(1.5 * 1024 ** 3)).toBe("1.5 GB");
     expect(formatBytes(512 * 1024)).toBe("512 KB");
     expect(formatBytes(100)).toBe("1 KB");
     expect(formatBytes(0)).toBe("0 KB");
   });
 });
 
-describe("doneText / prepareText", () => {
-  it("builds the progress lines", () => {
+describe("prepareText", () => {
+  it("builds the progress line", () => {
     expect(prepareText(3, 12)).toBe("Preparing page 3 of 12…");
-    expect(doneText(3_565_158)).toBe("Done · about 3.4 MB");
   });
 });
 

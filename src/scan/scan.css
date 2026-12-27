@@ -1,0 +1,26 @@
+/* Tailwind for the scanner only: classes are generated from the files in this folder, and Tailwind's
+   page-wide reset is left out because it would change every other tool. The reset the scanner needs is
+   below, limited to .scan-root. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './**/*.tsx';
+
+@theme {
+  --font-sans: Inter, -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --animate-pop-in: pop-in 0.2s ease;
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+}
+
+@layer scan-base {
+  .scan-root, .scan-root *, .scan-root ::before, .scan-root ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+  .scan-root { line-height: 1.5; }
+  .scan-root button, .scan-root input, .scan-root select { font: inherit; color: inherit; background: transparent; border-radius: 0; }
+  .scan-root h2, .scan-root h3 { font-size: inherit; font-weight: inherit; }
+  .scan-root ol, .scan-root ul { list-style: none; }
+  .scan-root img, .scan-root svg, .scan-root video, .scan-root canvas { display: block; vertical-align: middle; }
+  .scan-root img, .scan-root video { max-width: 100%; height: auto; }
+  .scan-root [hidden] { display: none; }
+}

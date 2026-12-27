@@ -21,6 +21,7 @@ const MM_TO_PT = 72 / 25.4;
 
 export function formatBytes(bytes: number): string {
   const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
   if (mb >= 1) return `${mb.toFixed(1)} MB`;
   return `${bytes > 0 ? Math.max(1, Math.round(bytes / 1024)) : 0} KB`;
 }
@@ -30,10 +31,6 @@ export function prepareText(n: number, total: number): string {
 }
 
 export const BUILDING_TEXT = "Building file…";
-
-export function doneText(bytes: number): string {
-  return `Done · about ${formatBytes(bytes)}`;
-}
 
 /** The base name to export under: the typed name (cleaned, without a typed extension), else the draft's. */
 export function cleanFileBase(typed: string, draftName: string): string {

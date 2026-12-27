@@ -255,8 +255,8 @@ export function Split() {
                 <div className="piece" key={p.i}>
                   <div className="piece-head"><i style={{ background: PIECE[p.i][0] }} /><span className="grow">PDF {p.i + 1}</span><span className="muted">{p.valid ? `${p.end - p.start + 1} ${p.end === p.start ? 'page' : 'pages'}` : ''}</span></div>
                   <div className="row">
-                    <span>Page</span><span className="fixed">{Number.isNaN(p.start) ? '?' : p.start}</span><span>to</span>
-                    {p.last ? <span className="fixed">{total} (last page)</span> : (
+                    <span>Page</span><span className="page-end">{Number.isNaN(p.start) ? '?' : p.start}</span><span>to</span>
+                    {p.last ? <span className="page-end">{total} (last page)</span> : (
                       <input className="input" style={{ width: 72, textAlign: 'center' }} inputMode="numeric" aria-label={`Last page of PDF ${p.i + 1}`} value={ends[p.i] ?? ''}
                         onChange={(e) => { const a = ends.slice(); a[p.i] = e.target.value.replace(/[^0-9]/g, ''); setEnds(a); }} />
                     )}

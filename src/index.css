@@ -1,0 +1,4 @@
+/* Order matters: the app's own styles first, then the scanner's reset and its Tailwind classes. */
+@layer theme, app, scan-base, utilities;
+@import './styles.css' layer(app);
+@import './scan/scan.css';
