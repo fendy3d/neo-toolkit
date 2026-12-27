@@ -80,7 +80,10 @@ import {
 
 export const SCANNER_QUOTA_TEXT = "Your computer is out of space for scans. Free some space, then try again.";
 
+const SAVE_FAILED_TEXT = "This scan could not be saved on this computer yet. Trying again.";
+
 const SAVE_DEBOUNCE_MS = 350;
+const SAVE_RETRY_MS = 3000;
 /** Re-render delays after an edit. */
 const RENDER_EDIT_MS = 500;
 const RENDER_CROP_MS = 250;
@@ -107,6 +110,8 @@ export type SessionView = {
   /** null while OpenCV is loading, false in basic mode. */
   cvReady: boolean | null;
   lastToast: SessionToast | null;
+  /** The last write of the draft failed; it is tried again until it works. */
+  saveFailed: boolean;
 };
 
 /** `key` = the photo's warpKey for this page at delete time, to tell on undo whether its stored image is still right. */
@@ -172,6 +177,7 @@ export class DraftSession {
   // persistence
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private writePending = false;
+  private saveFailed = false;
   private writeChain: Promise<void> = Promise.resolve();
   private lastCover: { pageId: string | null; dataUrl: string | null };
   private coverFor: { blob: Blob; dataUrl: string } | null = null;
@@ -260,6 +266,7 @@ export class DraftSession {
       selectedPageId: this.selectedPageId,
       cvReady: this.cvReady,
       lastToast: this.lastToast,
+      saveFailed: this.saveFailed,
     };
     for (const fn of [...this.listeners]) {
       try {
@@ -297,8 +304,7 @@ export class DraftSession {
     if (repairedChanged) {
       this.persistSoon();
       if (orphanShots.length) {
-        await this.flush();
-        for (const id of orphanShots) await this.safeDelete("shot", id);
+        if (await this.flush()) for (const id of orphanShots) await this.safeDelete("shot", id);
       }
     }
 
@@ -324,7 +330,7 @@ export class DraftSession {
     this.persistSoon();
   }
 
-  private persistSoon(): void {
+  private persistSoon(delay = SAVE_DEBOUNCE_MS): void {
     if (this.closed) return;
     this.writePending = true;
     // Throttle, not debounce: a burst of changes (Space held, a stream of
@@ -334,7 +340,7 @@ export class DraftSession {
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       void this.writeNow();
-    }, SAVE_DEBOUNCE_MS);
+    }, delay);
   }
 
   private writeNow(): Promise<void> {
@@ -358,19 +364,27 @@ export class DraftSession {
       if (this.closed) return;
       await this.store.putDraft({ id: this.draftId, meta, doc });
     } catch (e) {
-      this.writePending = true; // retried with the next change or flush
-      this.reportError(e, "Could not save this scan on this computer");
+      const first = !this.saveFailed;
+      this.saveFailed = true;
+      if (first) this.toast(isQuota(e) ? SCANNER_QUOTA_TEXT : SAVE_FAILED_TEXT); // once, not at every try
+      this.persistSoon(SAVE_RETRY_MS);
+      return;
+    }
+    if (this.saveFailed) {
+      this.saveFailed = false;
+      this.emit();
     }
   }
 
-  /** Write any pending local change now and wait for it. */
-  async flush(): Promise<void> {
+  /** Write any pending local change now and wait for it. False: the draft on disk is still the older one. */
+  async flush(): Promise<boolean> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     if (this.writePending) await this.writeNow();
     else await this.writeChain;
+    return !this.saveFailed;
   }
 
   private async coverThumb(doc: DraftDoc): Promise<string | null> {
@@ -600,7 +614,7 @@ export class DraftSession {
 
     if (target) {
       // The document that no longer mentions the old photo is stored first.
-      await this.flush();
+      if (!(await this.flush())) return pages;
       for (const p of removed) {
         await this.safeDelete("page", p.id);
         await this.safeDelete("thumb", p.id);
@@ -701,7 +715,7 @@ export class DraftSession {
     this.selectedPageId = pages[0].id;
     for (const p of pages) this.scheduleRender(p.id, 0);
     this.touch();
-    await this.flush();
+    if (!(await this.flush())) return;
     for (const p of r.removed) {
       await this.safeDelete("page", p.id);
       await this.safeDelete("thumb", p.id);
@@ -778,8 +792,7 @@ export class DraftSession {
       this.doc = { ...this.doc, shots };
       this.forgetShot(shotId);
       this.touch();
-      await this.flush();
-      await this.safeDelete("shot", shotId);
+      if (await this.flush()) await this.safeDelete("shot", shotId);
     }
   }
 

@@ -27,7 +27,8 @@ function explain(e, name) {
     EROFS: `Could not save "${name}". That place is read-only. Choose another folder.`,
   };
   for (const c of ['EBUSY', 'EPERM', 'EACCES']) text[c] = `Could not save "${name}". Close it if it is open in another program, or choose another folder.`;
-  return text[e.code] ? Object.assign(new Error(text[e.code]), { code: e.code }) : e;
+  if (!e.code) return e;
+  return Object.assign(new Error(text[e.code] ?? `Could not save "${name}" there. Choose another folder.`), { code: e.code });
 }
 
 async function writeWhole(dest, bytes, rename) {

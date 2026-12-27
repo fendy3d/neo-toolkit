@@ -181,8 +181,8 @@ export default function ScannerWorkspace({
           title="Rename this scan"
           className="min-w-[140px] flex-1 rounded-[8px] border border-transparent bg-transparent px-2 py-1.5 text-[17px] font-semibold text-[#1A1A1E] hover:border-[#BDBDB6] focus:border-[#2F5BEA] focus:bg-white focus:outline-none sm:max-w-[420px]"
         />
-        <span role="status" aria-live="polite" className="min-w-0 text-xs text-[#5E5E66]">
-          Saved on this computer
+        <span role="status" aria-live="polite" className={`min-w-0 text-xs ${view.saveFailed ? "font-medium text-[#A8402C]" : "text-[#5E5E66]"}`}>
+          {view.saveFailed ? "Not saved yet, trying again" : "Saved on this computer"}
         </span>
         <button
           type="button"

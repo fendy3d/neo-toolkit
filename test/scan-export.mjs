@@ -104,7 +104,7 @@ test('a failed finish keeps what was there and leaves no temp file', async () =>
 });
 
 test('errors are explained in plain words', async () => {
-  for (const [code, text] of [['EBUSY', /Could not save "a.pdf". Close it if it is open in another program/], ['ENOSPC', /not enough space/]]) {
+  for (const [code, text] of [['EBUSY', /Could not save "a.pdf". Close it if it is open in another program/], ['ENOSPC', /not enough space/], ['ENOENT', /^Error: Could not save "a.pdf" there. Choose another folder.$/]]) {
     const root = fresh();
     const rename = async () => { throw Object.assign(new Error('x'), { code }); };
     const out = startPdf(path.join(root, 'a.pdf'), 'x', { rename });

@@ -27,7 +27,11 @@ export function setupScan(getWindow) {
 
   handle('list', () => scans.list());
   handle('get', (id) => scans.get(id));
-  handle('put', (draft) => scans.put(draft));
+  handle('put', (draft) => {
+    // the end-to-end test pretends another program holds the file
+    if (process.env.NEO_USER_DATA && globalThis.neoScanDraftLocked) throw Object.assign(new Error('EPERM: locked'), { code: 'EPERM' });
+    return scans.put(draft);
+  });
   handle('remove', (id) => scans.remove(id));
   handle('get-image', (draftId, kind, id) => scans.getImage(draftId, kind, id));
   handle('put-image', (draftId, kind, id, bytes) => {

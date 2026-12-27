@@ -204,6 +204,16 @@ await count(5);
 await rendered(id, 5);
 log('full disk: told, nothing lost, works again');
 
+// 7b the draft itself can't be written: the header doesn't claim it is saved, and it is saved later
+await app.evaluate(() => { globalThis.neoScanDraftLocked = true; });
+await scan().getByLabel('Draft name').fill('Renamed scan');
+await scan().getByText('Not saved yet, trying again').waitFor();
+await app.evaluate(() => { globalThis.neoScanDraftLocked = false; });
+await scan().getByText('Saved on this computer', { exact: true }).waitFor();
+assert.equal(saved(id).meta.name, 'Renamed scan');
+await win.keyboard.press('Enter');
+log('locked draft file: told, saved again by itself');
+
 // 8 closing right after a photo
 let n = 5;
 const reopen = async () => {
