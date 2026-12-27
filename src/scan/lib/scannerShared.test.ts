@@ -1,0 +1,121 @@
+import { describe, expect, test } from "vitest";
+import {
+  addStrokePoint,
+  defaultDraftName,
+  effectiveMargin,
+  exportFileBase,
+  exportScale,
+  gammaFor,
+  gammaLut,
+  isShutterKey,
+  levelsFromHistogram,
+  marginBandPx,
+  nextRotation,
+  paperFromPixels,
+  pdfPagePlacement,
+  pickFold,
+  rotateStrokes,
+  timeAgo,
+  zipEntryName,
+} from "./scannerShared";
+
+const ID = "0b9c6a4e-3f1d-4c2a-9e8b-1a2b3c4d5e6f";
+
+describe("scannerShared", () => {
+  test("gamma curve", () => {
+    expect(gammaFor(0)).toBe(1);
+    expect(gammaFor(70)).toBeCloseTo(0.5, 9);
+    const lut = gammaLut(70);
+    expect(lut[0]).toBe(0);
+    expect(lut[255]).toBe(255);
+    expect(lut[64]).toBeGreaterThan(64);
+    expect(Array.from(gammaLut(0))).toEqual(Array.from({ length: 256 }, (_, i) => i));
+  });
+
+  test("levels from a flat histogram", () => {
+    expect(levelsFromHistogram(new Array(256).fill(1))).toEqual({ lo: 2, hi: 224 });
+  });
+
+  test("levels keep at least 40 apart", () => {
+    const h = new Array(256).fill(0);
+    h[200] = 100;
+    const { lo, hi } = levelsFromHistogram(h);
+    expect(hi - lo).toBeGreaterThanOrEqual(40);
+  });
+
+  test("pickFold finds the dark column and ignores the outer thirds", () => {
+    const a = new Array(360).fill(1000);
+    expect(pickFold(a)).toBeCloseTo(0.5, 6);
+    const b = [...a];
+    b[150] = 0;
+    expect(pickFold(b)).toBeCloseTo(153 / 360, 6); // dip at 150; the ±3 smoothing window plus the centre bias settle on column 153
+    const c = [...a];
+    c[20] = 0;
+    expect(pickFold(c)).toBeCloseTo(0.5, 6);
+  });
+
+  test("paper colour from bright pixels", () => {
+    const px = new Array(100).fill([250, 248, 240, 255]).flat();
+    expect(paperFromPixels(px)).toBe("#faf8f0");
+  });
+
+  test("edge margin", () => {
+    expect(effectiveMargin({ margin: null }, { margin: 0.04 })).toBe(0.04);
+    expect(effectiveMargin({ margin: 0 }, { margin: 0.04 })).toBe(0);
+    expect(marginBandPx(2000, 3000, 0.05)).toBe(100);
+  });
+
+  test("rotating strokes keeps them on the same paper spot", () => {
+    const s = [{ pts: [[0.1, 0.2]] as [number, number][], r: 0.01, color: "#ffffff" as const }];
+    expect(rotateStrokes(s, 1, 2000, 1000)[0]).toEqual({ pts: [[0.8, 0.1]], r: 0.02, color: "#ffffff" });
+    expect(rotateStrokes(s, -1, 2000, 1000)[0].pts).toEqual([[0.2, 0.9]]);
+    expect(nextRotation(270, 1)).toBe(0);
+    expect(nextRotation(0, -1)).toBe(270);
+  });
+
+  test("stroke points closer than minStep are dropped", () => {
+    const s = { pts: [[0.5, 0.5]] as [number, number][], r: 0.01, color: "paper" as const };
+    expect(addStrokePoint(s, [0.5005, 0.5])).toBe(false);
+    expect(addStrokePoint(s, [0.51, 0.5])).toBe(true);
+    expect(s.pts.length).toBe(2);
+  });
+
+  test("export scale and PDF placement", () => {
+    expect(exportScale(4000, 3000, "std")).toBeCloseTo(0.7, 9);
+    expect(exportScale(1000, 800, "high")).toBe(1);
+    const p = pdfPagePlacement(3000, 2000, "a4");
+    expect([p.pw, p.ph]).toEqual([297, 210]);
+    expect(p.w).toBeCloseTo(297, 6);
+    expect(p.y).toBeCloseTo(6, 6);
+    const m = pdfPagePlacement(3000, 2000, "match");
+    expect(m.pw).toBeCloseTo(254, 6);
+    expect(m.ph).toBeCloseTo(169.3333, 3);
+    expect(m.x).toBe(0);
+    expect(pdfPagePlacement(2000, 3000, "letter").pw).toBe(215.9);
+  });
+
+  test("names", () => {
+    expect(defaultDraftName("book", new Date("2026-11-01T15:23:00Z"))).toBe("Book scan 1 Nov 22:23");
+    expect(defaultDraftName("sheet", new Date("2026-11-01T15:23:00Z"))).toBe("Worksheet scan 1 Nov 22:23");
+    expect(exportFileBase(" a/b:c ")).toBe("a-b-c");
+    expect(exportFileBase("  ")).toBe("scan");
+    expect(zipEntryName("Maths", 11)).toBe("Maths-012.jpg");
+  });
+
+  test("shutter key", () => {
+    const k = (o = {}) =>
+      isShutterKey({ code: "Space", repeat: false, targetTag: "BODY", targetEditable: false, ...o });
+    expect(k()).toBe(true);
+    expect(k({ targetTag: "BUTTON" })).toBe(true);
+    expect(k({ repeat: true })).toBe(false);
+    expect(k({ code: "KeyU" })).toBe(false);
+    for (const t of ["INPUT", "TEXTAREA", "SELECT"]) expect(k({ targetTag: t })).toBe(false);
+    expect(k({ targetEditable: true })).toBe(false);
+  });
+
+  test("timeAgo", () => {
+    expect(timeAgo(0, 30_000)).toBe("just now");
+    expect(timeAgo(0, 300_000)).toBe("5 min ago");
+    expect(timeAgo(0, 7_200_000)).toBe("2 h ago");
+  });
+});
