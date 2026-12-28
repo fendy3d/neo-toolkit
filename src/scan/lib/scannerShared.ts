@@ -101,25 +101,58 @@ export function levelsFromHistogram(hist: ArrayLike<number>): { lo: number; hi: 
 // ------------------------------------------------------------ fold and paper
 
 /**
- * Pick the book's fold from per-column brightness sums: the darkest column in
- * the middle band, smoothed over +-3 columns and biased towards the centre.
- * Returns the fold as a fraction of the width (0.5 if nothing was scanned).
+ * The book's fold in a flattened grey picture of the spread, as a fraction of its width.
+ *
+ * The fold is a dip in brightness that runs down the whole spread, while pictures, text and table lines take up
+ * only part of the height. So every row says how much darker each column is than the paper on BOTH sides of it,
+ * and a column counts for what most of its rows (70%) agree on. The middle is preferred when little is visible.
  */
-export function pickFold(colSums: ArrayLike<number>): number {
-  const w = colSums.length;
+export function pickFold(gray: ArrayLike<number>, w: number, h: number): number {
+  const rows: Float64Array[] = []; // running sums, two picture rows each
+  for (let y = Math.round(h * 0.03); y + 1 < h * 0.97; y += 2) {
+    const sum = new Float64Array(w + 1);
+    for (let x = 0; x < w; x++) sum[x + 1] = sum[x] + (gray[y * w + x] + gray[(y + 1) * w + x]) / 2;
+    rows.push(sum);
+  }
+  if (!rows.length) return 0.5;
+  const mean = (sum: Float64Array, from: number, to: number) => {
+    const a = Math.max(0, from);
+    const b = Math.min(w, to + 1);
+    return (sum[b] - sum[a]) / (b - a);
+  };
+  const dips = new Float64Array(rows.length);
   let best = 0.5;
-  let bestVal = Infinity;
-  const at = (i: number) => colSums[Math.min(w - 1, Math.max(0, i))] ?? 0;
+  let bestScore = 0;
   for (let x = Math.round(w * 0.32); x < w * 0.68; x++) {
-    let s = 0;
-    for (let j = -3; j <= 3; j++) s += at(x + j);
-    s *= 1 + 0.8 * Math.abs(x / w - 0.5);
-    if (s < bestVal) {
-      bestVal = s;
+    let dip = 0;
+    for (const far of FOLD_REACH) {
+      const d = Math.round(far * w);
+      rows.forEach((sum, i) => {
+        const side = Math.min(mean(sum, x - d - 2, x - d + 2), mean(sum, x + d - 2, x + d + 2));
+        dips[i] = (side - mean(sum, x - 1, x + 1)) / Math.max(40, side);
+      });
+      dips.sort();
+      dip = Math.max(dip, dips[Math.floor(dips.length * 0.3)]);
+    }
+    const score = (dip + 0.004) * Math.exp(-0.5 * ((x / w - 0.5) / 0.08) ** 2);
+    if (score > bestScore) {
+      bestScore = score;
       best = x / w;
     }
   }
   return best;
+}
+/** How far to the sides the fold is compared with the paper (fractions of the width): narrow to wide shadows. */
+const FOLD_REACH = [5 / 360, 10 / 360, 18 / 360];
+
+/** Steadies the fold line over the live picture: the middle one of the last five readings. */
+export function steadyFold(): (fold: number) => number {
+  const last: number[] = [];
+  return (fold) => {
+    last.push(fold);
+    if (last.length > 5) last.shift();
+    return [...last].sort((a, b) => a - b)[Math.floor(last.length / 2)];
+  };
 }
 
 /** Paper colour: average of the 5%-40% brightest pixels of an RGBA buffer, as #rrggbb. */

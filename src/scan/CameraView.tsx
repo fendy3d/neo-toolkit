@@ -4,7 +4,7 @@ import { detectLive } from "./lib/detect";
 import { loadOpenCv, type Cv } from "./lib/opencv";
 import type { DraftSession, SessionView } from "./lib/session";
 import type { Pt } from "./lib/scannerGeometry";
-import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, type ScanMode } from "./lib/scannerShared";
+import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, steadyFold, type ScanMode } from "./lib/scannerShared";
 
 // The live camera: picks the camera (the CZUR when plugged in), shows a live
 // outline of the page it sees, and takes the photo on Space or the shutter
@@ -211,6 +211,7 @@ export default function CameraView({
 
   const startLive = useCallback(() => {
     stopLive();
+    const steady = steadyFold();
     timerRef.current = setInterval(() => {
       const v = videoRef.current;
       const o = overlayRef.current;
@@ -222,7 +223,7 @@ export default function CameraView({
       }
       let live: Live | null = null;
       try {
-        live = detectLive(v, modeRef.current, cvRef.current);
+        live = detectLive(v, modeRef.current, cvRef.current, steady);
       } catch {
         live = null;
       }

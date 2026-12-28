@@ -105,7 +105,7 @@ export function detectQuad(small: HTMLCanvasElement, cv: Cv | null): Pt[] | null
   }
 }
 
-/** Fold position (0..1 across the rectangle) of an open book, from the darkest column of the flattened spread. */
+/** Fold position (0..1 across the rectangle) of an open book, from the shadow that runs down the flattened spread. */
 export function findFold(src: HTMLCanvasElement, rect: Rect): number {
   const { c, k } = smallCanvas(src, 900);
   const q = rectQuad(rect).map((p) => ({ x: p.x * k, y: p.y * k }));
@@ -114,16 +114,9 @@ export function findFold(src: HTMLCanvasElement, rect: Rect): number {
   const h = Math.min(800, Math.max(60, Math.round((w * os.H) / os.W)));
   const flat = warpQuadJs(c, q, w, h);
   const d = flat.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
-  const col = new Float64Array(w);
-  for (let x = 0; x < w; x++) {
-    let s = 0;
-    for (let y = Math.round(h * 0.08); y < h * 0.92; y += 2) {
-      const i = (y * w + x) * 4;
-      s += d[i] + d[i + 1] + d[i + 2];
-    }
-    col[x] = s;
-  }
-  return pickFold(col);
+  const gray = new Uint8Array(w * h);
+  for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
+  return pickFold(gray, w, h);
 }
 
 /** Detect the page in a full-size photo. Falls back to the default rectangle when nothing is found. */
@@ -143,11 +136,15 @@ export function detectShot(
   return { rect, detected: !!q, fold: mode === "book" ? findFold(src, rect) : null };
 }
 
-/** Detect the page in a live video frame (640 px copy). Quad in video pixels, plus the fold line for books. */
+/**
+ * Detect the page in a live video frame (640 px copy). Quad in video pixels, plus the fold line for books,
+ * steadied by `steady` over the last few frames.
+ */
 export function detectLive(
   video: HTMLVideoElement,
   mode: ScanMode,
   cv: Cv | null,
+  steady: (fold: number) => number,
 ): { quad: Pt[]; fold: [Pt, Pt] | null } | null {
   if (!cv || !video.videoWidth) return null;
   const { c, k } = smallCanvas(video, 640);
@@ -163,6 +160,6 @@ export function detectLive(
   return {
     quad: rectQuad(rect),
     // the fold is found on the small copy: it only needs a coarse brightness profile
-    fold: mode === "book" ? foldPoints(rect, findFold(c, smallRect)) : null,
+    fold: mode === "book" ? foldPoints(rect, steady(findFold(c, smallRect))) : null,
   };
 }

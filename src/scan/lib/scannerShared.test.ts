@@ -14,6 +14,7 @@ import {
   paperFromPixels,
   pdfPagePlacement,
   pickFold,
+  steadyFold,
   rotateStrokes,
   timeAgo,
   zipEntryName,
@@ -43,15 +44,46 @@ describe("scannerShared", () => {
     expect(hi - lo).toBeGreaterThanOrEqual(40);
   });
 
-  test("pickFold finds the dark column and ignores the outer thirds", () => {
-    const a = new Array(360).fill(1000);
-    expect(pickFold(a)).toBeCloseTo(0.5, 6);
-    const b = [...a];
-    b[150] = 0;
-    expect(pickFold(b)).toBeCloseTo(153 / 360, 6); // dip at 150; the ±3 smoothing window plus the centre bias settle on column 153
-    const c = [...a];
-    c[20] = 0;
-    expect(pickFold(c)).toBeCloseTo(0.5, 6);
+  describe("the fold of a book", () => {
+    const W = 360;
+    const H = 260;
+    /** A flattened spread: paper, a soft fold shadow at `fold`, and dark boxes (x, y, w, h as fractions). */
+    function spread(fold: number, depth: number, boxes: number[][] = []): Uint8Array {
+      const g = new Uint8Array(W * H);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const u = x / W;
+          const v = y / H;
+          const ink = boxes.some(([bx, by, bw, bh]) => u >= bx && u < bx + bw && v >= by && v < by + bh);
+          g[y * W + x] = (ink ? 60 : 235) * (1 - depth * Math.exp(-0.5 * ((u - fold) / 0.012) ** 2));
+        }
+      return g;
+    }
+
+    test("is where the shadow is", () => {
+      for (const f of [0.44, 0.5, 0.55]) expect(Math.abs(pickFold(spread(f, 0.2), W, H) - f)).toBeLessThan(0.01);
+    });
+
+    test("is not a picture, a strip of text or a table line near the middle", () => {
+      const f = 0.48;
+      for (const box of [
+        [0.52, 0.2, 0.12, 0.5], // picture
+        [0.36, 0.1, 0.03, 0.55], // narrow strip
+        [0.54, 0.15, 0.008, 0.5], // line of a table
+      ])
+        expect(Math.abs(pickFold(spread(f, 0.08, [box]), W, H) - f)).toBeLessThan(0.01);
+    });
+
+    test("is the middle when there is no shadow", () => {
+      expect(pickFold(spread(0.5, 0), W, H)).toBeCloseTo(0.5, 2);
+    });
+
+    test("one odd reading does not move the live line, a lasting change does", () => {
+      const steady = steadyFold();
+      expect([0.5, 0.501, 0.4, 0.499, 0.5].map(steady).every((v) => Math.abs(v - 0.5) < 0.002)).toBe(true);
+      [0.45, 0.45].map(steady);
+      expect(steady(0.45)).toBeCloseTo(0.45, 6);
+    });
   });
 
   test("paper colour from bright pixels", () => {
