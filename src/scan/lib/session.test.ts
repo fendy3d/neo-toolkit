@@ -67,6 +67,16 @@ describe("a draft that could not be saved", () => {
     expect(state.deleted).not.toContain("shot:s1");
   });
 
+  it("deletes that photo after all once saving works again", async () => {
+    const { state, session } = setup(new Error("EBUSY"));
+    session.deletePage("p1");
+    await vi.advanceTimersByTimeAsync(8_000);
+    state.failing = null;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(state.saved.at(-1)?.doc.shots).toEqual({});
+    expect(state.deleted.filter((d) => d === "shot:s1")).toHaveLength(1);
+  });
+
   it("deletes the photo once the draft without it is saved", async () => {
     const { state, session } = setup(null);
     session.deletePage("p1");

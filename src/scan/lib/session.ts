@@ -210,6 +210,8 @@ export class DraftSession {
   private readonly marginPending = new Set<string>();
 
   private pendingDeletes: PendingDelete[] = [];
+  /** Photos no page uses any more, still on disk because the draft without them could not be saved yet. */
+  private readonly leftShots = new Set<string>();
 
   private constructor(store: ScannerStore, local: LocalDraft) {
     this.store = store;
@@ -373,6 +375,11 @@ export class DraftSession {
     if (this.saveFailed) {
       this.saveFailed = false;
       this.emit();
+    }
+    for (const id of [...this.leftShots]) {
+      if (doc.shots[id]) continue;
+      this.leftShots.delete(id);
+      await this.safeDelete("shot", id);
     }
   }
 
@@ -614,7 +621,10 @@ export class DraftSession {
 
     if (target) {
       // The document that no longer mentions the old photo is stored first.
-      if (!(await this.flush())) return pages;
+      if (!(await this.flush())) {
+        if (dropOldShot) this.leftShots.add(target);
+        return pages;
+      }
       for (const p of removed) {
         await this.safeDelete("page", p.id);
         await this.safeDelete("thumb", p.id);
@@ -793,6 +803,7 @@ export class DraftSession {
       this.forgetShot(shotId);
       this.touch();
       if (await this.flush()) await this.safeDelete("shot", shotId);
+      else this.leftShots.add(shotId);
     }
   }
 
