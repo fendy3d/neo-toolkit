@@ -56,17 +56,20 @@ await win.evaluate(() => {
   window.lag = [];
   const v = document.querySelector('.scan-root video');
   const x = Object.assign(document.createElement('canvas'), { width: 2, height: 1 }).getContext('2d', { willReadFrequently: true });
-  const look = () => {
+  const read = () => {
     x.drawImage(v, 650, 470, 40, 40, 0, 0, 1, 1);
     x.drawImage(v, 850, 470, 40, 40, 1, 0, 1, 1);
     const d = x.getImageData(0, 0, 2, 1).data;
-    window.frames.push([performance.now(), d[0], d[4]]);
+    return [d[0], d[4]];
+  };
+  const look = () => {
+    window.frames.push([performance.now(), ...read()]);
     v.requestVideoFrameCallback(look);
   };
   look();
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space') return;
-    window.keys.push(e.timeStamp);
+    window.keys.push([e.timeStamp, ...read()]); // read again right after the app took its photo
     window.lag.push(Math.round(performance.now() - e.timeStamp));
   }, true);
 });
@@ -82,7 +85,8 @@ console.log(`· ${gaps.length} spreads finished in ${((Date.now() - t0) / 1000).
 const { frames, keys, lag, busy } = await win.evaluate(() => ({ frames: window.frames, keys: window.keys, lag: window.lag, busy: window.busy }));
 const digit = (grey) => { const d = GREYS.map((g) => Math.abs(g - grey)); return d.indexOf(Math.min(...d)); };
 const second = (a, b) => digit(a) * 4 + digit(b);
-const seen = keys.map((k) => second(...frames.findLast(([t]) => t <= k).slice(1)));
+// the second on screen when the key was pressed, and just after the app took its photo
+const seen = keys.map(([k, a, b]) => [second(...frames.findLast(([t]) => t <= k).slice(1)), second(a, b)]);
 const taken = [];
 for (const shotId of [...new Set(doc().pages.map((p) => p.shotId))]) {
   const file = T(`data/scans/${id}/shots/${shotId}.jpg`);
@@ -91,13 +95,13 @@ for (const shotId of [...new Set(doc().pages.map((p) => p.shotId))]) {
   const grey = async (left) => (await sharp(await sharp(file).extract({ left, top: 470, width: 40, height: 40 }).greyscale().png().toBuffer()).stats()).channels[0].mean;
   taken.push(second(await grey(650), await grey(850)));
 }
-console.log('· second at the snap:', seen.join(' '));
+console.log('· second at the snap:', seen.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(' '));
 console.log('· second in the photo:', taken.join(' '));
 console.log('· key delay (ms):       ', lag.join(' '));
 console.log('· longest busy moments (ms):', busy.sort((a, b) => b - a).slice(0, 8).join(' '));
 await app.close();
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-// A slow computer that is busy with the last page may be a fraction of a second late, so the next second is
-// allowed; anything later is not.
-seen.forEach((s, i) => assert.ok((taken[i] - s + SECONDS) % SECONDS <= 1, `photo ${i + 1} shows what was on screen`));
+// The photo is of a moment between those two. (Between them a slow computer may be busy with the last page.)
+const after = (from, to) => (to - from + SECONDS) % SECONDS;
+seen.forEach(([a, b], i) => assert.ok(after(a, taken[i]) <= after(a, b), `photo ${i + 1} shows what was on screen`));
 console.log('moment ok');
