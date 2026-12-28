@@ -18,6 +18,7 @@ npm start          # build the UI and open the app
 npm test           # every tool, on generated sample files
 npm run test:app   # drives the real app window through every tool (run npm test first)
 npm run test:scan  # drives the scanner with a simulated camera (run npm run build first)
+npm run test:moment  # checks that a photo shows the moment it was snapped (run npm run build first)
 ```
 
 ## Updates

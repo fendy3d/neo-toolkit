@@ -14,12 +14,9 @@ import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, type ScanMode } from
 const CAM_KEY = "scanner.cam";
 const LIVE_MS = 420;
 const FILTER_ID = "scanner-cam-gamma";
-const TAKE_PHOTO_TIMEOUT_MS = 5000;
+const LOW_RES_SIDE = 2500; // a camera picture smaller than this is too coarse for a good A4 scan
 const CAPTURE_FAILED_TEXT = "That photo could not be captured. Try again.";
-const LOW_RES_TEXT = "Photo taken at lower resolution";
 
-type ImageCaptureLike = { takePhoto(): Promise<Blob> };
-type ImageCaptureCtor = new (track: MediaStreamTrack) => ImageCaptureLike;
 type Range = { min: number; max: number };
 type Caps = { exposureCompensation?: Range; brightness?: Range };
 type HwKey = "exposureCompensation" | "brightness";
@@ -72,30 +69,23 @@ function readSavedCam(): string | null {
   }
 }
 
-function frameBlob(video: HTMLVideoElement): Promise<Blob | null> {
+/**
+ * The picture on screen right now, at the camera's full size. Copied at once, so moving the page afterwards
+ * does not matter. (ImageCapture.takePhoto() is no use here: the CZUR answers it seconds later, with what is
+ * under the camera by then.)
+ */
+function grabFrame(video: HTMLVideoElement): HTMLCanvasElement | null {
   const c = document.createElement("canvas");
   c.width = video.videoWidth;
   c.height = video.videoHeight;
   const x = c.getContext("2d");
-  if (!x || !c.width) return Promise.resolve(null);
+  if (!x || !c.width) return null;
   x.drawImage(video, 0, 0);
-  return new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.95));
+  return c;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | "timeout"> {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => resolve("timeout"), ms);
-    p.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        clearTimeout(t);
-        reject(e);
-      },
-    );
-  });
+function jpegOf(c: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.95));
 }
 
 function drawOverlay(o: HTMLCanvasElement, v: HTMLVideoElement, live: Live | null) {
@@ -165,7 +155,6 @@ export default function CameraView({
 
   const streamRef = useRef<MediaStream | null>(null);
   const trackRef = useRef<MediaStreamTrack | null>(null);
-  const icRef = useRef<ImageCaptureLike | null>(null);
   const liveRef = useRef(false);
   const seqRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -175,8 +164,6 @@ export default function CameraView({
   // whether an apply has finished yet; a failed hardware apply switches later photos to software.
   const hwCapRef = useRef<{ key: HwKey; range: Range } | null>(null);
   const hwFailedRef = useRef(false);
-  const icSlowRef = useRef(false); // takePhoto hung: use video frames for this stream
-  const lowResToastRef = useRef(false);
   const retakeClaim = useRef<string | null>(null); // the retake photo already pressed but not yet handed over
   const brightRef = useRef(view.doc.camBright);
   const modeRef = useRef<ScanMode>(view.meta.mode);
@@ -243,8 +230,7 @@ export default function CameraView({
     }, LIVE_MS);
   }, [stopLive]);
 
-  // A photo pressed a moment ago may still be waiting for its takePhoto (or video frame): the camera is
-  // released only after every pending one has been handed over.
+  // The camera is released only after every photo already pressed has been handed over.
   const stopCamera = useCallback(() => {
     stopLive();
     liveRef.current = false;
@@ -252,7 +238,6 @@ export default function CameraView({
     const video = videoRef.current;
     streamRef.current = null;
     trackRef.current = null;
-    icRef.current = null;
     hwCapRef.current = null;
     hwFailedRef.current = false;
     if (!stream) return;
@@ -304,12 +289,10 @@ export default function CameraView({
       liveRef.current = false;
       setStatus("starting");
       setLiveText("Starting camera…");
-      // Photos pressed on the current camera finish first (never longer than the takePhoto timeout each).
+      // Photos pressed on the current camera finish first.
       await chainRef.current;
       if (seq !== seqRef.current) return;
       stopCamera();
-      icSlowRef.current = false;
-      lowResToastRef.current = false;
       try {
         const md = navigator.mediaDevices;
         if (!md?.getUserMedia) throw Object.assign(new Error("Camera not available"), { name: "NotSupportedError" });
@@ -347,9 +330,6 @@ export default function CameraView({
         const track = stream.getVideoTracks()[0];
         streamRef.current = stream;
         trackRef.current = track;
-        const IC = (window as unknown as { ImageCapture?: ImageCaptureCtor }).ImageCapture;
-        icRef.current = IC ? new IC(track) : null;
-        setLowRes(!IC);
         const caps = (typeof track.getCapabilities === "function" ? track.getCapabilities() : {}) as Caps;
         hwCapRef.current = caps.exposureCompensation
           ? { key: "exposureCompensation", range: caps.exposureCompensation }
@@ -377,6 +357,7 @@ export default function CameraView({
         }
         if (seq !== seqRef.current) return;
         const st = track.getSettings();
+        setLowRes(Math.max(st.width ?? 0, st.height ?? 0) < LOW_RES_SIDE);
         const cam = found.find((c) => c.deviceId === id);
         setCamId(id);
         setLiveText(`${cleanLabel(cam?.label ?? "")} · ${st.width ?? "?"}×${st.height ?? "?"}`);
@@ -418,8 +399,9 @@ export default function CameraView({
   // ------------------------------------------------------------------ capture
 
   const capture = useCallback((): boolean => {
-    const track = trackRef.current;
-    if (!track || !liveRef.current) return false;
+    const video = videoRef.current;
+    if (!video || !trackRef.current || !liveRef.current) return false;
+    const frame = grabFrame(video); // first of all: the photo is of this moment
     const active = document.activeElement as HTMLElement | null;
     active?.blur?.();
     const f = flashRef.current;
@@ -433,37 +415,15 @@ export default function CameraView({
     // Decided now: what this press means, whatever happens to the controls afterwards.
     const mode = modeRef.current;
     const bright = hwCapRef.current && !hwFailedRef.current ? 0 : brightRef.current;
-    const ic = icRef.current;
-    const video = videoRef.current;
     const armed = session.getView().retakeShotId;
     const retakeTarget = armed !== null && retakeClaim.current === null ? armed : null;
     if (retakeTarget) retakeClaim.current = retakeTarget;
-    const lowResNote = () => {
-      if (lowResToastRef.current) return;
-      lowResToastRef.current = true;
-      session.notify(LOW_RES_TEXT);
-    };
-    // Photos are taken one after another (the camera does one at a time), but handed to the
-    // session without waiting for it: the shutter never waits for processing or the network.
+    // Photos are packed one after another, in the order they were pressed, and handed to the
+    // session without waiting for it: the shutter never waits for processing.
     chainRef.current = chainRef.current
       .then(async () => {
         try {
-          let blob: Blob | null = null;
-          if (ic && !icSlowRef.current && track.readyState === "live") {
-            try {
-              const r = await withTimeout(ic.takePhoto(), TAKE_PHOTO_TIMEOUT_MS);
-              if (r === "timeout") {
-                icSlowRef.current = true; // do not queue every later photo behind a camera that never answers
-                lowResNote();
-              } else {
-                blob = r;
-              }
-            } catch (e) {
-              console.warn("takePhoto failed, using a video frame", e);
-              lowResNote();
-            }
-          }
-          if (!blob && video) blob = await frameBlob(video);
+          const blob = frame && (await jpegOf(frame));
           if (!blob) {
             session.notify(CAPTURE_FAILED_TEXT);
             return;

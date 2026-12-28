@@ -16,7 +16,8 @@
     "release:mac": "npm run dist:mac:signed && node build/release-mac.cjs",
     "test:menu": "node test/menu.mjs",
     "check": "tsc",
-    "test:scan": "node test/scan-e2e.mjs"
+    "test:scan": "node test/scan-e2e.mjs",
+    "test:moment": "node test/scan-moment.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
