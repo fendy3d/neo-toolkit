@@ -21,6 +21,11 @@ contextBridge.exposeInMainWorld('neo', {
     camera: scan('camera'),
     cameraSettings: scan('camera-settings'),
     setOpen: (open) => ipcRenderer.send('scan:open', open),
+    onPedal: (cb) => {
+      const h = (_e, what) => cb(what);
+      ipcRenderer.on('scan:pedal', h);
+      return () => ipcRenderer.removeListener('scan:pedal', h);
+    },
     onClosing: (cb) => {
       const h = async () => { try { await cb(); } finally { ipcRenderer.send('scan:closed'); } };
       ipcRenderer.on('scan:closing', h);

@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, session, shell, systemPreferences } from 'electro
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openScans } from '../core/scans.js';
+import { startPedal } from '../core/pedal.js';
 import { freshDir, safeName, startJpeg, startJpegFolder, startPdf } from '../core/scan-export.js';
 
 const FINISH_MS = 10_000;
@@ -100,9 +101,25 @@ export function setupScan(getWindow) {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done, d) => done(allowed(permission, d.mediaTypes ?? [])));
   session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, d) => allowed(permission, [d.mediaType]));
 
+  // ---------- foot pedal ----------
+
+  // The pedal is listened to only while a draft is open.
+  const pedalExe = path.join(app.isPackaged ? path.join(process.resourcesPath, 'pedal') : path.join(app.getAppPath(), 'native', 'out'),
+    process.platform === 'win32' ? 'neo-pedal.exe' : 'neo-pedal');
+  let stopPedal = null;
+
+  function setOpen(isOpen) {
+    open = isOpen;
+    if (!open) { stopPedal?.(); stopPedal = null; return; }
+    stopPedal ??= startPedal(pedalExe, (what) => {
+      const win = getWindow();
+      if (win && !win.isDestroyed()) win.webContents.send('scan:pedal', what);
+    });
+  }
+
   // ---------- finishing before the app closes ----------
 
-  ipcMain.on('scan:open', (_e, isOpen) => { open = Boolean(isOpen); });
+  ipcMain.on('scan:open', (_e, isOpen) => setOpen(Boolean(isOpen)));
 
   function finish() {
     if (!open) return Promise.resolve();
@@ -117,7 +134,7 @@ export function setupScan(getWindow) {
         });
       }
       for (const id of [...exports.keys()]) await cancelExport(id).catch(() => {});
-      open = false;
+      setOpen(false);
     })().finally(() => { finishing = null; });
     return finishing;
   }

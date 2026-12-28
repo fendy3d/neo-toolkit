@@ -141,12 +141,15 @@ export default function CameraView({
   session,
   view,
   controlRef,
+  pedal,
   chainRef,
   onRetaken,
 }: {
   session: DraftSession;
   view: SessionView;
   controlRef: RefObject<CameraControl | null>;
+  /** The scanner's foot pedal can be used. */
+  pedal: boolean;
   /**
    * The photos still being taken, one after another. Owned by the workspace so it outlives this
    * view: the camera is only released, and the draft only closed, once it has finished.
@@ -654,6 +657,7 @@ export default function CameraView({
         <span className="text-xs text-[#5E5E66]">
           Press{" "}
           <kbd className="rounded-[5px] border border-b-2 border-[#BDBDB6] bg-[#F6F6F4] px-1.5 py-px font-mono text-[11px]">Space</kbd>
+          {pedal ? " or the pedal" : null}
           {lowRes && live ? <span className="ml-2 text-[#8A5A0E]">Lower resolution with this camera</span> : null}
         </span>
 

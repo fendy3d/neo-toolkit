@@ -50,6 +50,7 @@ The Windows installer is not code-signed, so Windows shows an "unknown publisher
 - `core/` file processing, plain Node: `pdf.js` (MuPDF, pdf-lib), `image.js` (sharp), `media.js` (ffmpeg)
 - `electron/` the app window and the bridge between the UI and `core/`
 - `src/` the UI (React)
+- `native/` small helper programs that listen to the foot pedal of a CZUR scanner, one for macOS and one for Windows; `npm run build` compiles the one for the system it runs on
 
 ## Licence
 

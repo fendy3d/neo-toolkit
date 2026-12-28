@@ -12,7 +12,7 @@ import ScannerToast from "./ScannerToast";
 
 // The workspace of one open draft: header (back, name, save status, export), a
 // Camera / Edit page switch, the main area and the always-visible pages list.
-// Keys live here, in one window handler: Space takes the photo, Esc goes back to
+// Keys live here, in one window handler: Space (or the scanner's foot pedal) takes the photo, Esc goes back to
 // the camera, Up / Down walk the pages while editing.
 
 type ViewMode = "camera" | "edit";
@@ -35,6 +35,7 @@ export default function ScannerWorkspace({
   const [mode, setMode] = useState<ViewMode>("camera");
   const [leaving, setLeaving] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [pedal, setPedal] = useState(false); // the scanner's foot pedal can be used
   const cameraRef = useRef<CameraControl | null>(null);
   // Photos still being taken (also after the camera view was left): the draft closes only once they are handed over.
   const shotChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -109,6 +110,17 @@ export default function ScannerWorkspace({
       window.removeEventListener("keyup", onKeyUp, true);
     };
   }, []);
+
+  // The foot pedal takes a photo wherever the cursor is, but only while the camera is what the user sees.
+  useEffect(
+    () =>
+      window.neo.scan.onPedal((what) => {
+        if (what !== "press") return setPedal(what === "ready");
+        const { active: on, shown: where, leaving: gone, exportOpen: dialogOpen } = live.current;
+        if (on && where === "camera" && !gone && !dialogOpen && cameraRef.current?.isLive()) cameraRef.current.capture();
+      }),
+    [],
+  );
 
   // ------------------------------------------------------------------ actions
 
@@ -228,6 +240,7 @@ export default function ScannerWorkspace({
               session={session}
               view={view}
               controlRef={cameraRef}
+              pedal={pedal}
               chainRef={shotChainRef}
               onRetaken={() => {
                 if (live.current.shown === "camera") setMode("edit");

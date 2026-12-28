@@ -31,6 +31,8 @@ export interface ScanApi {
   cameraSettings(): Promise<Reply<void>>;
   /** Tells the app a draft is open, so it waits for it before closing. */
   setOpen(open: boolean): void;
+  /** The scanner's foot pedal: "ready" and "lost" as the scanner comes and goes, "press" once per step. Returns an unsubscribe function. */
+  onPedal(fn: (what: "ready" | "press" | "lost") => void): () => void;
   /** The app is about to close: finish what is running. Returns an unsubscribe function. */
   onClosing(fn: () => Promise<void>): () => void;
 }

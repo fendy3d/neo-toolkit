@@ -103,6 +103,34 @@ await count(4);
 await rendered(id, 4);
 log('4 pages after 3 quick presses');
 
+// 2b the foot pedal: a step takes a photo, also while a name is typed; not in the editor or behind the export box
+const pedal = (what) => app.evaluate(({ BrowserWindow }, w) => { BrowserWindow.getAllWindows()[0].webContents.send('scan:pedal', w); }, what);
+if (!exe) assert.ok(fs.existsSync(path.join(root, 'native/out', process.platform === 'win32' ? 'neo-pedal.exe' : 'neo-pedal')), 'the pedal helper is built');
+assert.equal(await scan().getByText('or the pedal').count(), 0);
+await pedal('ready');
+await scan().getByText('or the pedal').waitFor();
+await shot('02b-pedal');
+await scan().getByLabel('Draft name').focus();
+await pedal('press');
+await count(5);
+await rendered(id, 5);
+await win.keyboard.press('Enter');
+await button('Export', true).click();
+await pedal('press');
+await win.waitForTimeout(400);
+await button('Cancel', true).click();
+await pages().nth(4).getByRole('button', { name: 'Open page 5' }).click();
+await pedal('press');
+await win.waitForTimeout(400);
+await count(5);
+await pages().nth(4).hover();
+await button('Delete page 5').click();
+await count(4);
+await win.keyboard.press('Escape');
+await pedal('lost');
+await until('pedal hint gone', async () => (await scan().getByText('or the pedal').count()) === 0);
+log('foot pedal');
+
 // 3 editing
 await pages().nth(1).getByRole('button', { name: 'Open page 2' }).click();
 await win.waitForTimeout(500);
