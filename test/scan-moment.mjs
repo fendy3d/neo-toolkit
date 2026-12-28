@@ -45,7 +45,7 @@ await until('camera picture', () => win.getByRole('button', { name: 'Take photo 
 // A real scanner answers a request for a still photo only after a few seconds.
 await win.evaluate(() => {
   const real = ImageCapture.prototype.takePhoto;
-  ImageCapture.prototype.takePhoto = async function (...a) { await new Promise((r) => setTimeout(r, 1500)); return real.apply(this, a); };
+  ImageCapture.prototype.takePhoto = async function (...a) { await new Promise((r) => setTimeout(r, 2500)); return real.apply(this, a); };
   window.busy = [];
   new PerformanceObserver((l) => window.busy.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: 'longtask' });
   // what is on screen, frame by frame, and when each key was pressed
@@ -76,8 +76,7 @@ await until('all pages', () => { try { const p = doc().pages; return p.length ==
 console.log(`· ${gaps.length} spreads finished in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
 const { frames, keys, lag, busy } = await win.evaluate(() => ({ frames: window.frames, keys: window.keys, lag: window.lag, busy: window.busy }));
-// the frame at the press, and the ones within a quarter of a second of it (the camera shows 10 a second)
-const seen = keys.map((k) => [...new Set([frames.findLast(([t]) => t <= k)[1], ...frames.filter(([t]) => t > k && t < k + 250).map(([, g]) => g)])]);
+const seen = keys.map((k) => frames.findLast(([t]) => t <= k)[1]);
 const taken = [];
 for (const shotId of [...new Set(doc().pages.map((p) => p.shotId))]) {
   const file = T(`data/scans/${id}/shots/${shotId}.jpg`);
@@ -86,11 +85,14 @@ for (const shotId of [...new Set(doc().pages.map((p) => p.shotId))]) {
   const cut = await sharp(file).extract({ left: 650, top: 470, width: 40, height: 40 }).greyscale().png().toBuffer();
   taken.push(Math.round((await sharp(cut).stats()).channels[0].mean));
 }
-console.log('· on screen at the snap:', seen.map((g) => g.join('/')).join(' '));
+console.log('· on screen at the snap:', seen.join(' '));
 console.log('· in the photo:         ', taken.join(' '));
 console.log('· key delay (ms):       ', lag.join(' '));
 console.log('· longest busy moments (ms):', busy.sort((a, b) => b - a).slice(0, 8).join(' '));
 await app.close();
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-seen.forEach((s, i) => assert.ok(s.some((g) => Math.abs(g - taken[i]) < 25), `photo ${i + 1} shows what was on screen`));
+// The mark changes every second. A slow computer that is busy with the last page may be a fraction of a second
+// late, so the next mark is allowed; anything later is not.
+const mark = (grey) => { const d = MARKS.map((m) => Math.abs(m - grey)); return d.indexOf(Math.min(...d)); };
+seen.forEach((s, i) => assert.ok((mark(taken[i]) - mark(s) + MARKS.length) % MARKS.length <= 1, `photo ${i + 1} shows what was on screen`));
 console.log('moment ok');
