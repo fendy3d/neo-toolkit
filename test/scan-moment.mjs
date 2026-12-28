@@ -1,5 +1,5 @@
 // A photo must show what was under the camera when it was snapped, not what came later.
-// The simulated camera has the scanner's full size and shows a book whose corner mark changes every second.
+// The simulated camera has the scanner's full size and shows a book whose two corner marks count the seconds.
 // Run: npm run build && node test/scan-moment.mjs
 import { _electron as electron } from 'playwright-core';
 import path from 'node:path';
@@ -16,12 +16,14 @@ const T = (n) => path.join(tmp, n);
 
 const W = 4160, H = 3120, FPS = 10;
 const lines = (x) => Array.from({ length: 22 }, (_, i) => `<rect x="${x}" y="${600 + i * 90}" width="${1200 - (i % 3) * 120}" height="30" fill="#222"/>`).join('');
-const MARKS = [30, 90, 150, 210]; // how light the mark is, one per second
-for (const [n, grey] of MARKS.entries()) {
+const GREYS = [30, 90, 150, 210], SECONDS = 16; // two marks of four greys count 16 seconds before they repeat
+for (let n = 0; n < SECONDS; n++) {
+  const [a, b] = [GREYS[n >> 2], GREYS[n & 3]];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#3a332c"/>
     <rect x="380" y="360" width="3400" height="2400" fill="#f7f5ef"/><rect x="2050" y="360" width="60" height="2400" fill="#b9b3a6"/>${lines(600)}${lines(2300)}
-    <rect x="600" y="420" width="140" height="140" fill="rgb(${grey},${grey},${grey})"/></svg>`;
-  for (let f = 0; f < FPS; f++) await sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toFile(T(`f${String(n * FPS + f).padStart(3, '0')}.jpg`));
+    <rect x="600" y="420" width="140" height="140" fill="rgb(${a},${a},${a})"/><rect x="800" y="420" width="140" height="140" fill="rgb(${b},${b},${b})"/></svg>`;
+  const jpg = await sharp(Buffer.from(svg)).jpeg({ quality: 90 }).toBuffer();
+  for (let f = 0; f < FPS; f++) fs.writeFileSync(T(`f${String(n * FPS + f).padStart(3, '0')}.jpg`), jpg);
 }
 const made = spawnSync(ffmpeg, ['-y', '-framerate', String(FPS), '-i', T('f%03d.jpg'), '-c:v', 'copy', '-f', 'mjpeg', T('camera.mjpeg')]);
 assert.equal(made.status, 0, String(made.stderr));
@@ -53,10 +55,12 @@ await win.evaluate(() => {
   window.keys = [];
   window.lag = [];
   const v = document.querySelector('.scan-root video');
-  const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const x = Object.assign(document.createElement('canvas'), { width: 2, height: 1 }).getContext('2d', { willReadFrequently: true });
   const look = () => {
     x.drawImage(v, 650, 470, 40, 40, 0, 0, 1, 1);
-    window.frames.push([performance.now(), x.getImageData(0, 0, 1, 1).data[0]]);
+    x.drawImage(v, 850, 470, 40, 40, 1, 0, 1, 1);
+    const d = x.getImageData(0, 0, 2, 1).data;
+    window.frames.push([performance.now(), d[0], d[4]]);
     v.requestVideoFrameCallback(look);
   };
   look();
@@ -76,23 +80,24 @@ await until('all pages', () => { try { const p = doc().pages; return p.length ==
 console.log(`· ${gaps.length} spreads finished in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
 const { frames, keys, lag, busy } = await win.evaluate(() => ({ frames: window.frames, keys: window.keys, lag: window.lag, busy: window.busy }));
-const seen = keys.map((k) => frames.findLast(([t]) => t <= k)[1]);
+const digit = (grey) => { const d = GREYS.map((g) => Math.abs(g - grey)); return d.indexOf(Math.min(...d)); };
+const second = (a, b) => digit(a) * 4 + digit(b);
+const seen = keys.map((k) => second(...frames.findLast(([t]) => t <= k).slice(1)));
 const taken = [];
 for (const shotId of [...new Set(doc().pages.map((p) => p.shotId))]) {
   const file = T(`data/scans/${id}/shots/${shotId}.jpg`);
   const { width, height } = await sharp(file).metadata();
   assert.deepEqual([width, height], [W, H], 'full size');
-  const cut = await sharp(file).extract({ left: 650, top: 470, width: 40, height: 40 }).greyscale().png().toBuffer();
-  taken.push(Math.round((await sharp(cut).stats()).channels[0].mean));
+  const grey = async (left) => (await sharp(await sharp(file).extract({ left, top: 470, width: 40, height: 40 }).greyscale().png().toBuffer()).stats()).channels[0].mean;
+  taken.push(second(await grey(650), await grey(850)));
 }
-console.log('· on screen at the snap:', seen.join(' '));
-console.log('· in the photo:         ', taken.join(' '));
+console.log('· second at the snap:', seen.join(' '));
+console.log('· second in the photo:', taken.join(' '));
 console.log('· key delay (ms):       ', lag.join(' '));
 console.log('· longest busy moments (ms):', busy.sort((a, b) => b - a).slice(0, 8).join(' '));
 await app.close();
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-// The mark changes every second. A slow computer that is busy with the last page may be a fraction of a second
-// late, so the next mark is allowed; anything later is not.
-const mark = (grey) => { const d = MARKS.map((m) => Math.abs(m - grey)); return d.indexOf(Math.min(...d)); };
-seen.forEach((s, i) => assert.ok((mark(taken[i]) - mark(s) + MARKS.length) % MARKS.length <= 1, `photo ${i + 1} shows what was on screen`));
+// A slow computer that is busy with the last page may be a fraction of a second late, so the next second is
+// allowed; anything later is not.
+seen.forEach((s, i) => assert.ok((taken[i] - s + SECONDS) % SECONDS <= 1, `photo ${i + 1} shows what was on screen`));
 console.log('moment ok');
