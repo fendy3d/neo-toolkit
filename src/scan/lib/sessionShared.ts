@@ -184,14 +184,14 @@ export function withPage(doc: DraftDoc, id: string, fn: (p: Page) => Page): Draf
 
 /** Pixel size of the page's base image (warp output, then rotated): known before rendering. */
 export function pageDims(shot: Shot, page: Pick<Page, "side" | "rot">): { w: number; h: number } {
-  const { W, H } = outSize(pageQuad(shot.rect, shot.mode, shot.fold, page.side));
+  const { W, H } = outSize(pageQuad(shot.rect, shot.mode, shot.fold, page.side, shot.tilt));
   return page.rot % 180 === 0 ? { w: W, h: H } : { w: H, h: W };
 }
 
 /** Cache key of a flattened (warped) page: changes whenever the crop that produces it changes. */
 export function warpKey(shot: Shot, side: PageSide): string {
   const r = shot.rect;
-  return `${shot.id}|${side}|${shot.mode}|${r.cx},${r.cy},${r.w},${r.h},${r.a}|${shot.fold ?? ""}`;
+  return `${shot.id}|${side}|${shot.mode}|${r.cx},${r.cy},${r.w},${r.h},${r.a}|${shot.fold ?? ""}|${shot.tilt ?? 0}`;
 }
 
 /** Cache key of a page's base image (warp + brightness + filter + rotation; strokes are drawn on top). */

@@ -13,7 +13,7 @@ import {
   type Pt,
   type Rect,
 } from "./scannerGeometry";
-import { pickFold, type ScanMode } from "./scannerShared";
+import { pickFold, type Fold, type ScanMode } from "./scannerShared";
 import type { Cv } from "./opencv";
 import { smallCanvas, warpQuadJs } from "./imaging";
 
@@ -105,8 +105,8 @@ export function detectQuad(small: HTMLCanvasElement, cv: Cv | null): Pt[] | null
   }
 }
 
-/** Fold position (0..1 across the rectangle) of an open book, from the shadow that runs down the flattened spread. */
-export function findFold(src: HTMLCanvasElement, rect: Rect): number {
+/** Where an open book folds, from the line that runs down the flattened spread. */
+export function findFold(src: HTMLCanvasElement, rect: Rect): Fold {
   const { c, k } = smallCanvas(src, 900);
   const q = rectQuad(rect).map((p) => ({ x: p.x * k, y: p.y * k }));
   const os = outSize(q);
@@ -124,7 +124,7 @@ export function detectShot(
   src: HTMLCanvasElement,
   mode: ScanMode,
   cv: Cv | null,
-): { rect: Rect; detected: boolean; fold: number | null } {
+): { rect: Rect; detected: boolean; fold: number | null; tilt: number } {
   const { c, k } = smallCanvas(src, 900);
   let q: Pt[] | null = null;
   try {
@@ -133,7 +133,7 @@ export function detectShot(
     console.warn("page detection failed", e);
   }
   const rect = q ? rectFromQuad(q.map((p) => ({ x: p.x / k, y: p.y / k }))) : defaultRect(src.width, src.height);
-  return { rect, detected: !!q, fold: mode === "book" ? findFold(src, rect) : null };
+  return { rect, detected: !!q, ...(mode === "book" ? findFold(src, rect) : { fold: null, tilt: 0 }) };
 }
 
 /**
@@ -144,7 +144,7 @@ export function detectLive(
   video: HTMLVideoElement,
   mode: ScanMode,
   cv: Cv | null,
-  steady: (fold: number) => number,
+  steady: (f: Fold) => Fold,
 ): { quad: Pt[]; fold: [Pt, Pt] | null } | null {
   if (!cv || !video.videoWidth) return null;
   const { c, k } = smallCanvas(video, 640);
@@ -157,9 +157,10 @@ export function detectLive(
   if (!q) return null;
   const smallRect = rectFromQuad(q);
   const rect = rectFromQuad(q.map((p) => ({ x: p.x / k, y: p.y / k })));
+  const f = mode === "book" ? steady(findFold(c, smallRect)) : null;
   return {
     quad: rectQuad(rect),
     // the fold is found on the small copy: it only needs a coarse brightness profile
-    fold: mode === "book" ? foldPoints(rect, steady(findFold(c, smallRect))) : null,
+    fold: f && foldPoints(rect, f.fold, f.tilt),
   };
 }

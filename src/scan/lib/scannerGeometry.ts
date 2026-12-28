@@ -88,18 +88,18 @@ export function rectFromQuad(q: Pt[]): Rect {
   });
 }
 
-/** The two ends of the fold line (top, bottom) at fraction `fold` across the rectangle. */
-export function foldPoints(r: Rect, fold: number): [Pt, Pt] {
+/** The two ends of the fold line (top, bottom): at fraction `fold` across the rectangle at half height, leaning by `tilt`. */
+export function foldPoints(r: Rect, fold: number, tilt = 0): [Pt, Pt] {
   const q = rectQuad(r);
-  return [lerp(q[0], q[1], fold), lerp(q[3], q[2], fold)];
+  return [lerp(q[0], q[1], fold - tilt / 2), lerp(q[3], q[2], fold + tilt / 2)];
 }
 
 /** Corner quad of one page: the whole rectangle for a sheet, or the left/right half of a book spread. */
-export function pageQuad(rect: Rect, mode: "sheet" | "book", fold: number | null, side: "S" | "L" | "R"): Pt[] {
+export function pageQuad(rect: Rect, mode: "sheet" | "book", fold: number | null, side: "S" | "L" | "R", tilt = 0): Pt[] {
   const quad = rectQuad(rect);
   if (mode === "sheet" || side === "S") return quad;
   const [tl, tr, br, bl] = quad;
-  const [g0, g1] = foldPoints(rect, fold ?? 0.5);
+  const [g0, g1] = foldPoints(rect, fold ?? 0.5, tilt);
   return side === "L" ? [tl, g0, g1, bl] : [g0, tr, br, g1];
 }
 

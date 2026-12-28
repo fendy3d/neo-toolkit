@@ -17,6 +17,8 @@ export type Shot = {
   mode: ScanMode;
   rect: Rect;
   fold: number | null;
+  /** How far the fold leans: bottom minus top, as a fraction of the width. Missing in older drafts: upright. */
+  tilt?: number;
   detected: boolean;
   auto: { rect: Rect; fold: number | null };
 };
@@ -100,58 +102,102 @@ export function levelsFromHistogram(hist: ArrayLike<number>): { lo: number; hi: 
 
 // ------------------------------------------------------------ fold and paper
 
+/** Where a book folds: `fold` across the rectangle at half height, and how far it leans (bottom minus top). Fractions of the width. */
+export type Fold = { fold: number; tilt: number };
+
 /**
- * The book's fold in a flattened grey picture of the spread, as a fraction of its width.
+ * Finds the book's fold in a flattened grey picture of the spread.
  *
- * The fold is a dip in brightness that runs down the whole spread, while pictures, text and table lines take up
- * only part of the height. So every row says how much darker each column is than the paper on BOTH sides of it,
- * and a column counts for what most of its rows (70%) agree on. The middle is preferred when little is visible.
+ * The fold is a line down the whole spread: a step from the shaded page that curves into it to the bright one, or
+ * a dip where both pages go down. Pictures, text and table lines take up only part of the height, so a line counts
+ * for what at least 80% of its rows agree on. It may lean a little, because a book is rarely square to the camera.
+ * The middle is preferred when little is visible.
  */
-export function pickFold(gray: ArrayLike<number>, w: number, h: number): number {
-  const rows: Float64Array[] = []; // running sums, two picture rows each
-  for (let y = Math.round(h * 0.03); y + 1 < h * 0.97; y += 2) {
-    const sum = new Float64Array(w + 1);
-    for (let x = 0; x < w; x++) sum[x + 1] = sum[x] + (gray[y * w + x] + gray[(y + 1) * w + x]) / 2;
-    rows.push(sum);
-  }
-  if (!rows.length) return 0.5;
-  const mean = (sum: Float64Array, from: number, to: number) => {
-    const a = Math.max(0, from);
-    const b = Math.min(w, to + 1);
-    return (sum[b] - sum[a]) / (b - a);
+export function pickFold(gray: ArrayLike<number>, w: number, h: number): Fold {
+  const MAX_TILT = 0.02;
+  const TILT_STEP = 0.005;
+  const FAR = [5, 10, 18].map((d) => Math.round((d / 360) * w)); // a dip is compared with the paper this far away
+  const lo = Math.round(w * 0.32);
+  const hi = Math.round(w * 0.68);
+  const from = lo - Math.ceil((MAX_TILT * w) / 2) - 1;
+  const cols = hi - lo + 2 * (lo - from);
+
+  // What every strip of rows says about every column: how much brighter it gets there, and how much darker it is
+  // than both sides (at three distances).
+  const strip = Math.max(2, Math.floor(h / 130));
+  const heights: number[] = [];
+  const steps: Float32Array[] = [];
+  const dips: Float32Array[][] = FAR.map(() => []);
+  const sum = new Float64Array(w + 1);
+  const mean = (a: number, b: number) => {
+    const x0 = Math.max(0, a);
+    const x1 = Math.min(w, b + 1);
+    return (sum[x1] - sum[x0]) / (x1 - x0);
   };
-  const dips = new Float64Array(rows.length);
-  let best = 0.5;
-  let bestScore = 0;
-  for (let x = Math.round(w * 0.32); x < w * 0.68; x++) {
-    let dip = 0;
-    for (const far of FOLD_REACH) {
-      const d = Math.round(far * w);
-      rows.forEach((sum, i) => {
-        const side = Math.min(mean(sum, x - d - 2, x - d + 2), mean(sum, x + d - 2, x + d + 2));
-        dips[i] = (side - mean(sum, x - 1, x + 1)) / Math.max(40, side);
-      });
-      dips.sort();
-      dip = Math.max(dip, dips[Math.floor(dips.length * 0.3)]);
+  for (let y = Math.round(h * 0.04); y + strip <= h * 0.96; y += strip) {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let k = 0; k < strip; k++) v += gray[(y + k) * w + x];
+      sum[x + 1] = sum[x] + v / strip;
     }
-    const score = (dip + 0.004) * Math.exp(-0.5 * ((x / w - 0.5) / 0.08) ** 2);
-    if (score > bestScore) {
-      bestScore = score;
-      best = x / w;
+    heights.push((y + strip / 2) / h - 0.5);
+    const step = new Float32Array(cols);
+    for (let i = 0; i < cols; i++) {
+      const left = mean(from + i - 2, from + i - 1);
+      const right = mean(from + i + 1, from + i + 2);
+      step[i] = (right - left) / Math.max(60, left, right);
+    }
+    steps.push(step);
+    FAR.forEach((d, n) => {
+      const dip = new Float32Array(cols);
+      for (let i = 0; i < cols; i++) {
+        const x = from + i;
+        const side = Math.min(mean(x - d - 2, x - d + 2), mean(x + d - 2, x + d + 2));
+        dip[i] = (side - mean(x - 1, x + 1)) / Math.max(60, side);
+      }
+      dips[n].push(dip);
+    });
+  }
+
+  const rows = steps.length;
+  let best: Fold = { fold: 0.5, tilt: 0 };
+  if (!rows) return best;
+  const low = Math.floor(rows * 0.2);
+  const line = new Float32Array(rows);
+  let bestScore = 0;
+  for (let t = -MAX_TILT / TILT_STEP; t <= MAX_TILT / TILT_STEP; t++) {
+    const tilt = t * TILT_STEP;
+    const lean = heights.map((v) => Math.round(tilt * w * v));
+    const along = (strips: Float32Array[], i: number) => {
+      for (let r = 0; r < rows; r++) line[r] = strips[r][i + lean[r]];
+      line.sort();
+    };
+    for (let x = lo; x < hi; x++) {
+      const i = x - from;
+      along(steps, i);
+      let seen = Math.max(line[low], -line[rows - 1 - low]);
+      for (const d of dips) {
+        along(d, i);
+        seen = Math.max(seen, line[low]);
+      }
+      const score = (seen + 0.003) * Math.exp(-0.5 * ((x / w - 0.5) / 0.08) ** 2) * (1 - 2 * Math.abs(tilt));
+      if (score > bestScore) {
+        bestScore = score;
+        best = { fold: x / w, tilt };
+      }
     }
   }
   return best;
 }
-/** How far to the sides the fold is compared with the paper (fractions of the width): narrow to wide shadows. */
-const FOLD_REACH = [5 / 360, 10 / 360, 18 / 360];
 
 /** Steadies the fold line over the live picture: the middle one of the last five readings. */
-export function steadyFold(): (fold: number) => number {
-  const last: number[] = [];
-  return (fold) => {
-    last.push(fold);
+export function steadyFold(): (f: Fold) => Fold {
+  const last: Fold[] = [];
+  const middle = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)];
+  return (f) => {
+    last.push(f);
     if (last.length > 5) last.shift();
-    return [...last].sort((a, b) => a - b)[Math.floor(last.length / 2)];
+    return { fold: middle(last.map((l) => l.fold)), tilt: middle(last.map((l) => l.tilt)) };
   };
 }
 

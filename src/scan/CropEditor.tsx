@@ -63,6 +63,7 @@ export default function CropEditor({
 
   const imgRef = useRef<HTMLCanvasElement | null>(null);
   const geoRef = useRef<Geo | null>(null);
+  const tiltRef = useRef(0); // how far the fold leans; dragging its dot moves the line as it is
   const dragRef = useRef<Drag | null>(null);
   const hoverRef = useRef<string | null>(null);
   const sizeRef = useRef({ cw: 0, ch: 0, dpr: 1 });
@@ -111,11 +112,13 @@ export default function CropEditor({
   // Follow the session's crop whenever it changes and the user is not dragging.
   const sRect = shot?.rect;
   const sFold = shot?.fold ?? null;
+  const sTilt = shot?.tilt ?? 0;
   useEffect(() => {
     if (!sRect || dragRef.current) return;
     geoRef.current = { rect: sRect, fold: shotMode === "book" ? (sFold ?? 0.5) : null };
+    tiltRef.current = sTilt;
     scheduleDraw();
-  }, [sRect, sFold, shotMode, scheduleDraw]);
+  }, [sRect, sFold, sTilt, shotMode, scheduleDraw]);
 
   // ------------------------------------------------------------------ sizing
 
@@ -215,7 +218,7 @@ export default function CropEditor({
     octx.stroke();
 
     if (fold !== null) {
-      const [g0, g1] = foldPoints(rect, fold).map(S);
+      const [g0, g1] = foldPoints(rect, fold, tiltRef.current).map(S);
       octx.setLineDash([7, 5]);
       octx.strokeStyle = "#F4C56A";
       octx.beginPath();

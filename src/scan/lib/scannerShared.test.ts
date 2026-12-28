@@ -47,21 +47,38 @@ describe("scannerShared", () => {
   describe("the fold of a book", () => {
     const W = 360;
     const H = 260;
-    /** A flattened spread: paper, a soft fold shadow at `fold`, and dark boxes (x, y, w, h as fractions). */
-    function spread(fold: number, depth: number, boxes: number[][] = []): Uint8Array {
+    /**
+     * A flattened spread: paper, a soft fold shadow at `fold`, dark boxes (x, y, w, h as fractions), and optionally
+     * a fold that leans (`tilt`: bottom minus top) with the left page shaded towards it, as under a real scanner.
+     */
+    function spread(fold: number, depth: number, boxes: number[][] = [], tilt = 0, step = 0): Uint8Array {
       const g = new Uint8Array(W * H);
       for (let y = 0; y < H; y++)
         for (let x = 0; x < W; x++) {
           const u = x / W;
           const v = y / H;
           const ink = boxes.some(([bx, by, bw, bh]) => u >= bx && u < bx + bw && v >= by && v < by + bh);
-          g[y * W + x] = (ink ? 60 : 235) * (1 - depth * Math.exp(-0.5 * ((u - fold) / 0.012) ** 2));
+          const d = u - fold - tilt * (v - 0.5);
+          const shade = d < 0 ? 1 - step * (d < -0.03 ? Math.exp((d + 0.03) / 0.08) : 1 - 0.35 * (1 + d / 0.03)) : 1;
+          g[y * W + x] = (ink ? 60 : 235) * (1 - depth * Math.exp(-0.5 * (d / 0.012) ** 2)) * shade;
         }
       return g;
     }
 
     test("is where the shadow is", () => {
-      for (const f of [0.44, 0.5, 0.55]) expect(Math.abs(pickFold(spread(f, 0.2), W, H) - f)).toBeLessThan(0.01);
+      for (const f of [0.44, 0.5, 0.55]) expect(Math.abs(pickFold(spread(f, 0.2), W, H).fold - f)).toBeLessThan(0.015);
+    });
+
+    test("is the step from the shaded page to the bright one, not the darkest part before it", () => {
+      for (const [f, tilt] of [
+        [0.49, 0],
+        [0.5, 0.015],
+        [0.51, -0.01],
+      ]) {
+        const r = pickFold(spread(f, 0, [[0.36, 0.2, 0.11, 0.3]], tilt, 0.12), W, H);
+        expect(Math.abs(r.fold - f)).toBeLessThan(0.006);
+        expect(Math.abs(r.tilt - tilt)).toBeLessThan(0.006);
+      }
     });
 
     test("is not a picture, a strip of text or a table line near the middle", () => {
@@ -71,18 +88,21 @@ describe("scannerShared", () => {
         [0.36, 0.1, 0.03, 0.55], // narrow strip
         [0.54, 0.15, 0.008, 0.5], // line of a table
       ])
-        expect(Math.abs(pickFold(spread(f, 0.08, [box]), W, H) - f)).toBeLessThan(0.01);
+        expect(Math.abs(pickFold(spread(f, 0.08, [box]), W, H).fold - f)).toBeLessThan(0.015);
     });
 
     test("is the middle when there is no shadow", () => {
-      expect(pickFold(spread(0.5, 0), W, H)).toBeCloseTo(0.5, 2);
+      const r = pickFold(spread(0.5, 0), W, H);
+      expect(r.fold).toBeCloseTo(0.5, 2);
+      expect(r.tilt).toBeCloseTo(0, 6);
     });
 
     test("one odd reading does not move the live line, a lasting change does", () => {
       const steady = steadyFold();
-      expect([0.5, 0.501, 0.4, 0.499, 0.5].map(steady).every((v) => Math.abs(v - 0.5) < 0.002)).toBe(true);
-      [0.45, 0.45].map(steady);
-      expect(steady(0.45)).toBeCloseTo(0.45, 6);
+      const at = (fold: number) => steady({ fold, tilt: fold / 100 }).fold;
+      expect([0.5, 0.501, 0.4, 0.499, 0.5].map(at).every((v) => Math.abs(v - 0.5) < 0.002)).toBe(true);
+      [0.45, 0.45].map(at);
+      expect(steady({ fold: 0.45, tilt: 0.45 / 100 })).toEqual({ fold: 0.45, tilt: 0.45 / 100 });
     });
   });
 

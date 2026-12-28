@@ -85,6 +85,16 @@ describe("scannerGeometry", () => {
     expect(Math.abs(rectFromQuad(q).a - 0.1)).toBeLessThan(0.025);
   });
 
+  test("a leaning fold: both pages share it, its middle stays put", () => {
+    const [top, bottom] = foldPoints(sq, 0.5, 0.02);
+    const [mid0, mid1] = foldPoints(sq, 0.5);
+    expect(top.x - mid0.x).toBeCloseTo(-0.01 * sq.w, 6);
+    expect(bottom.x - mid1.x).toBeCloseTo(0.01 * sq.w, 6);
+    expect(pageQuad(sq, "book", 0.5, "L", 0.02).slice(1, 3)).toEqual([top, bottom]);
+    const right = pageQuad(sq, "book", 0.5, "R", 0.02);
+    expect([right[0], right[3]]).toEqual([top, bottom]);
+  });
+
   test("foldPoints and book pageQuad", () => {
     expectPts([...foldPoints(sq, 0.5)], [
       { x: 100, y: 50 },

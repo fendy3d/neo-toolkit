@@ -587,7 +587,7 @@ export class DraftSession {
 
     const rect = normRect(det.rect);
     const fold = mode === "book" ? clampNumber(det.fold ?? 0.5, FOLD_MIN, FOLD_MAX) : null;
-    const shot: Shot = { id, w: canvas.width, h: canvas.height, mode, rect, fold, detected: det.detected, auto: { rect, fold } };
+    const shot: Shot = { id, w: canvas.width, h: canvas.height, mode, rect, fold, tilt: det.tilt, detected: det.detected, auto: { rect, fold } };
     this.shotCache.set(id, canvas);
 
     const target =
@@ -687,7 +687,7 @@ export class DraftSession {
     if (!shot || this.closing) return false;
     const det = detectShot(canvas, shot.mode, cv);
     const fold = shot.mode === "book" ? clampNumber(det.fold ?? shot.fold ?? 0.5, FOLD_MIN, FOLD_MAX) : null;
-    this.updateShot({ ...shot, rect: normRect(det.rect), fold, detected: det.detected });
+    this.updateShot({ ...shot, rect: normRect(det.rect), fold, tilt: det.tilt, detected: det.detected });
     this.toast(det.detected ? "Edges found" : "No edges found. Drag the corners by hand.");
     return det.detected;
   }
@@ -695,7 +695,7 @@ export class DraftSession {
   useWholePhoto(shotId: string): void {
     const shot = this.doc.shots[shotId];
     if (!shot || this.closing) return;
-    this.updateShot({ ...shot, rect: fullRect(shot.w, shot.h), fold: shot.mode === "book" ? 0.5 : null, detected: true });
+    this.updateShot({ ...shot, rect: fullRect(shot.w, shot.h), fold: shot.mode === "book" ? 0.5 : null, tilt: 0, detected: true });
   }
 
   private updateShot(shot: Shot): void {
@@ -708,11 +708,12 @@ export class DraftSession {
   async setShotMode(shotId: string, mode: ScanMode): Promise<void> {
     const before = this.doc.shots[shotId];
     if (!before || before.mode === mode || this.closing) return;
-    const fold = mode === "book" ? clampNumber(findFold(await this.getShotCanvas(shotId), before.rect), FOLD_MIN, FOLD_MAX) : null;
+    const found = mode === "book" ? findFold(await this.getShotCanvas(shotId), before.rect) : null;
+    const fold = found && clampNumber(found.fold, FOLD_MIN, FOLD_MAX);
     const shot = this.doc.shots[shotId];
     if (!shot || shot.mode === mode || this.closing) return;
     const old = this.doc.pages.filter((p) => p.shotId === shotId);
-    const updated: Shot = { ...shot, mode, fold };
+    const updated: Shot = { ...shot, mode, fold, tilt: found?.tilt ?? 0 };
     if (!old.length) {
       this.doc = { ...this.doc, shots: { ...this.doc.shots, [shotId]: updated } };
       this.touch();
@@ -839,7 +840,7 @@ export class DraftSession {
     let warp = this.warpCache.get(`${wk}|${cv ? 1 : 0}`);
     if (!warp) {
       const src = await this.getShotCanvas(shot.id);
-      const q = pageQuad(shot.rect, shot.mode, shot.fold, page.side);
+      const q = pageQuad(shot.rect, shot.mode, shot.fold, page.side, shot.tilt);
       const { W, H } = outSize(q);
       warp = warpQuad(src, q, W, H, cv);
       this.warpCache.set(`${wk}|${cv ? 1 : 0}`, warp);
