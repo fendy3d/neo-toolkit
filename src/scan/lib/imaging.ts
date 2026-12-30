@@ -122,11 +122,6 @@ export function warpQuad(src: HTMLCanvasElement, q: Pt[], W: number, H: number, 
   return jsWarp(src, q, W, H);
 }
 
-/** JS-only warp, exported for the fold finder (which wants a tiny preview and no OpenCV). */
-export function warpQuadJs(src: HTMLCanvasElement, q: Pt[], W: number, H: number): HTMLCanvasElement {
-  return jsWarp(src, q, W, H);
-}
-
 // ------------------------------------------------------------ tone and filter
 
 /** Brightness as a gamma curve, in place. */

@@ -116,11 +116,11 @@ export type Fold = { fold: number; tilt: number };
  *
  * The fold is a line down the whole spread: a step from the shaded page that curves into it to the bright one, or
  * a dip where both pages go down. Pictures, text and table lines take up only part of the height, so a line counts
- * for what at least 80% of its rows agree on. It may lean a little, because a book is rarely square to the camera.
+ * for what at least 80% of its rows agree on. It may lean, because a book is rarely square to the camera.
  * The middle is preferred when little is visible.
  */
 export function pickFold(gray: ArrayLike<number>, w: number, h: number): Fold {
-  const MAX_TILT = 0.02;
+  const MAX_TILT = 0.06; // a spread seen at a slant: the rectangle follows its outside, the fold leans inside it
   const TILT_STEP = 0.005;
   const FAR = [5, 10, 18].map((d) => Math.round((d / 360) * w)); // a dip is compared with the paper this far away
   const lo = Math.round(w * 0.32);
@@ -129,65 +129,79 @@ export function pickFold(gray: ArrayLike<number>, w: number, h: number): Fold {
   const cols = hi - lo + 2 * (lo - from);
 
   // What every strip of rows says about every column: how much brighter it gets there, and how much darker it is
-  // than both sides (at three distances).
-  const strip = Math.max(2, Math.floor(h / 130));
-  const heights: number[] = [];
-  const steps: Float32Array[] = [];
-  const dips: Float32Array[][] = FAR.map(() => []);
+  // than both sides (at three distances). Some 64 strips: enough to tell a line down the page from a picture.
+  const y0 = Math.round(h * 0.04);
+  const strip = Math.max(1, Math.floor((h * 0.92) / 64));
+  const rows = Math.max(0, Math.floor((h * 0.96 - y0) / strip));
+  let best: Fold = { fold: 0.5, tilt: 0 };
+  if (rows < 4 || cols < 4) return best;
+  const heights = new Float32Array(rows);
+  const steps = new Float32Array(rows * cols);
+  const dips = FAR.map(() => new Float32Array(rows * cols));
   const sum = new Float64Array(w + 1);
   const mean = (a: number, b: number) => {
     const x0 = Math.max(0, a);
     const x1 = Math.min(w, b + 1);
     return (sum[x1] - sum[x0]) / (x1 - x0);
   };
-  for (let y = Math.round(h * 0.04); y + strip <= h * 0.96; y += strip) {
+  for (let r = 0; r < rows; r++) {
+    const y = y0 + r * strip;
     for (let x = 0; x < w; x++) {
       let v = 0;
       for (let k = 0; k < strip; k++) v += gray[(y + k) * w + x];
       sum[x + 1] = sum[x] + v / strip;
     }
-    heights.push((y + strip / 2) / h - 0.5);
-    const step = new Float32Array(cols);
+    heights[r] = (y + strip / 2) / h - 0.5;
     for (let i = 0; i < cols; i++) {
-      const left = mean(from + i - 2, from + i - 1);
-      const right = mean(from + i + 1, from + i + 2);
-      step[i] = (right - left) / Math.max(60, left, right);
-    }
-    steps.push(step);
-    FAR.forEach((d, n) => {
-      const dip = new Float32Array(cols);
-      for (let i = 0; i < cols; i++) {
-        const x = from + i;
+      const x = from + i;
+      const left = mean(x - 2, x - 1);
+      const right = mean(x + 1, x + 2);
+      steps[r * cols + i] = (right - left) / Math.max(60, left, right);
+      const here = mean(x - 1, x + 1);
+      for (let n = 0; n < FAR.length; n++) {
+        const d = FAR[n];
         const side = Math.min(mean(x - d - 2, x - d + 2), mean(x + d - 2, x + d + 2));
-        dip[i] = (side - mean(x - 1, x + 1)) / Math.max(60, side);
+        dips[n][r * cols + i] = (side - here) / Math.max(60, side);
       }
-      dips[n].push(dip);
-    });
+    }
   }
 
-  const rows = steps.length;
-  let best: Fold = { fold: 0.5, tilt: 0 };
-  if (!rows) return best;
   const low = Math.floor(rows * 0.2);
-  const line = new Float32Array(rows);
+  const keep = new Float32Array(low + 1);
+  const lean = new Int32Array(rows);
+  /**
+   * What at least 80% of the rows reach along the line through column `i` (the (low + 1)-th smallest value, times
+   * `sign`), or `floor` when that is no more than `floor`: most lines are given up after a few rows.
+   */
+  const agreed = (strips: Float32Array, i: number, sign: number, floor: number) => {
+    let below = 0;
+    for (let r = 0; r < rows; r++)
+      if (sign * strips[r * cols + i + lean[r]] <= floor && ++below > low) return floor;
+    let n = 0;
+    for (let r = 0; r < rows; r++) {
+      const v = sign * strips[r * cols + i + lean[r]];
+      if (n > low && v >= keep[low]) continue;
+      let k = n > low ? low : n++;
+      for (; k > 0 && keep[k - 1] > v; k--) keep[k] = keep[k - 1];
+      keep[k] = v;
+    }
+    return keep[low];
+  };
   let bestScore = 0;
-  for (let t = -MAX_TILT / TILT_STEP; t <= MAX_TILT / TILT_STEP; t++) {
-    const tilt = t * TILT_STEP;
-    const lean = heights.map((v) => Math.round(tilt * w * v));
-    const along = (strips: Float32Array[], i: number) => {
-      for (let r = 0; r < rows; r++) line[r] = strips[r][i + lean[r]];
-      line.sort();
-    };
+  const steepest = Math.round(MAX_TILT / TILT_STEP);
+  // upright first: it is the likeliest, and a good line found early lets the others be given up sooner
+  for (let n = 0; n <= 2 * steepest; n++) {
+    const tilt = (n % 2 ? (n + 1) / 2 : -(n / 2) || 0) * TILT_STEP;
+    for (let r = 0; r < rows; r++) lean[r] = Math.round(tilt * w * heights[r]);
     for (let x = lo; x < hi; x++) {
       const i = x - from;
-      along(steps, i);
-      let seen = Math.max(line[low], -line[rows - 1 - low]);
-      for (const d of dips) {
-        along(d, i);
-        seen = Math.max(seen, line[low]);
-      }
-      const score = (seen + 0.003) * Math.exp(-0.5 * ((x / w - 0.5) / 0.08) ** 2) * (1 - 2 * Math.abs(tilt));
-      if (score > bestScore) {
+      const weight = Math.exp(-0.5 * ((x / w - 0.5) / 0.08) ** 2) * (1 - 2 * Math.abs(tilt));
+      const beat = bestScore / weight - 0.003; // what this line has to beat
+      let seen = agreed(steps, i, 1, beat);
+      seen = agreed(steps, i, -1, seen);
+      for (const d of dips) seen = agreed(d, i, 1, seen);
+      const score = (seen + 0.003) * weight;
+      if (seen > beat && score > bestScore) {
         bestScore = score;
         best = { fold: x / w, tilt };
       }
@@ -204,6 +218,25 @@ export function steadyFold(): (f: Fold) => Fold {
     last.push(f);
     if (last.length > 5) last.shift();
     return { fold: middle(last.map((l) => l.fold)), tilt: middle(last.map((l) => l.tilt)) };
+  };
+}
+
+/**
+ * Steadies the page outline over the live picture. While the page lies still, the readings are averaged so the
+ * outline does not tremble; as soon as the page moves (a corner by more than 1.5% of the page), the outline
+ * jumps to it without lagging behind.
+ */
+export function steadyRect(): (r: Rect | null) => Rect | null {
+  let at: Rect | null = null;
+  return (r) => {
+    if (!r || !at) return (at = r);
+    const size = Math.max(r.w, r.h);
+    const turned = Math.abs(r.a - at.a) * size * 0.5; // how far a corner moves when the page turns
+    const moved =
+      Math.max(Math.abs(r.cx - at.cx), Math.abs(r.cy - at.cy)) + Math.max(Math.abs(r.w - at.w), Math.abs(r.h - at.h)) / 2 + turned;
+    if (moved > size * 0.015) return (at = r);
+    const mix = (a: number, b: number) => a + (b - a) * 0.35;
+    return (at = { cx: mix(at.cx, r.cx), cy: mix(at.cy, r.cy), w: mix(at.w, r.w), h: mix(at.h, r.h), a: mix(at.a, r.a) });
   };
 }
 
