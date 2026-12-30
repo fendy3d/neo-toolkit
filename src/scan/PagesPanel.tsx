@@ -66,7 +66,7 @@ export default function PagesPanel({
         <p className="px-4 pb-4 pt-1 text-[13px] leading-relaxed text-[#5E5E66]">
           No pages yet.
           <br />
-          Put a page under the camera and press <Kbd>Space</Kbd>.
+          Put {view.step === "front" || view.step === "back" ? `the ${view.step} cover` : "a page"} under the camera and press <Kbd>Space</Kbd>.
         </p>
       ) : (
         <ol className="m-0 flex min-h-0 flex-1 list-none gap-2.5 p-0 px-3 pb-3 pt-1 max-lg:flex-row max-lg:overflow-x-auto lg:flex-col lg:overflow-y-auto">
@@ -125,8 +125,9 @@ export default function PagesPanel({
                     )}
                   </span>
                 </button>
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#5E5E66]">
+                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#5E5E66] [&>*]:whitespace-nowrap">
                   <span className="font-semibold text-[#1A1A1E]">{i + 1}</span>
+                  {shot?.cover ? <Tag>{shot.cover === "front" ? "Front cover" : "Back cover"}</Tag> : null}
                   {p.side !== "S" ? <Tag>{p.side === "L" ? "Left" : "Right"}</Tag> : null}
                   {shot && !shot.detected ? <Tag title="Edges were not found automatically">Check crop</Tag> : null}
                   <button

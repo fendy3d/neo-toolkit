@@ -43,6 +43,8 @@ const until = async (what, ok) => {
   }
 };
 await until('camera picture', () => win.getByRole('button', { name: 'Take photo (Space)' }).isEnabled());
+// this test is about the pages inside
+for (const c of ['front', 'back']) await win.getByRole('button', { name: `Skip the ${c} cover` }).click();
 
 // A real scanner answers a request for a still photo only after a few seconds.
 await win.evaluate(() => {

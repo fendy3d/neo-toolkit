@@ -130,7 +130,7 @@ export default function ScannerHome({
           disabled={busy}
           onClick={() => onNew("book")}
           title="New book scan"
-          hint="Two pages per photo, split at the fold"
+          hint="Front cover, back cover, then two pages per photo"
           icon={
             <>
               <path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5z" />

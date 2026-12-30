@@ -284,14 +284,50 @@ await button('Drafts').click();
 await button('New book scan').click();
 await live();
 const book = drafts().find((d) => d !== id);
-await scan().locator('input[type=file]').setInputFiles(T('spread.jpg'));
+const covers = () => { const { doc } = saved(book); return doc.pages.map((p) => doc.shots[p.shotId].cover ?? p.side); };
+const file = () => scan().locator('input[type=file]');
+// the scan asks for the front cover, the back cover and then the pages; the back cover stays last
+await scan().getByText('Step 1 of 3').waitFor();
+await shot('09a-front-cover');
+await app.evaluate(() => { globalThis.neoScanDiskFull = true; });
+await win.keyboard.press('Space');
+await scan().getByText('out of space for scans').waitFor();
+await scan().getByText('Step 1 of 3').waitFor(); // a failed photo is asked for again
+await app.evaluate(() => { globalThis.neoScanDiskFull = false; });
+await win.keyboard.press('Space');
+await scan().getByText('Step 2 of 3').waitFor();
+await count(1);
+await shot('09b-back-cover');
+await button('Drafts').click(); // the step is remembered
+await button('Continue scanning').click();
+await live();
+await scan().getByText('Step 2 of 3').waitFor();
+await win.keyboard.press('Space');
+await scan().getByText('Step 3 of 3').waitFor();
 await count(2);
-await rendered(book, 2);
-assert.match(await pages().nth(0).innerText(), /Left/);
-assert.match(await pages().nth(1).innerText(), /Right/);
+await shot('09c-inside-pages');
+await file().setInputFiles(T('spread.jpg'));
+await count(4);
+await rendered(book, 4);
+assert.equal(await scan().getByText('Step 3 of 3').count(), 0);
+assert.deepEqual(covers(), ['front', 'L', 'R', 'back']);
+assert.match(await pages().nth(0).innerText(), /Front cover/);
+assert.match(await pages().nth(1).innerText(), /Left/);
+assert.match(await pages().nth(2).innerText(), /Right/);
+assert.match(await pages().nth(3).innerText(), /Back cover/);
+await scan().getByText('Next photo becomes page 4').waitFor();
 await shot('09-book');
+// a retaken cover is still one page and still the cover
+await pages().nth(3).getByRole('button', { name: 'Open page 4' }).click();
+await button('Retake').click();
+await live();
+await win.keyboard.press('Space');
+await until('back cover retaken', async () => (await button('Take photo (Space)').count()) === 0);
+await rendered(book, 4);
+assert.deepEqual(covers(), ['front', 'L', 'R', 'back']);
+log('book: front cover, back cover, then the pages between them');
 {
-  const fold = Object.values(saved(book).doc.shots)[0].fold;
+  const fold = Object.values(saved(book).doc.shots).find((s) => s.mode === 'book').fold;
   log('book fold at', fold.toFixed(3));
   assert.ok(Math.abs(fold - 0.5) < 0.03);
 }

@@ -28,6 +28,7 @@ import {
   MAX_NAME_CHARS,
   nextRotation,
   rotateStrokes,
+  type Cover,
   type DraftDoc,
   type DraftMeta,
   type Page,
@@ -59,6 +60,8 @@ import {
   cleanDraftName,
   coverThumbOrNull,
   importToastText,
+  insertIndexFor,
+  insertPagesAt,
   LruCache,
   marginTargets,
   movePageTo,
@@ -70,12 +73,14 @@ import {
   replaceShotPages,
   restorePage,
   roundPt,
+  scanStep,
   selectionAfterRemoval,
   setEdgeScopeDoc,
   setMarginDoc,
   shotInUse,
   warpKey,
   withPage,
+  type ScanStep,
 } from "./sessionShared";
 
 export const SCANNER_QUOTA_TEXT = "Your computer is out of space for scans. Free some space, then try again.";
@@ -106,6 +111,8 @@ export type SessionView = {
   /** Object URL of each page's thumbnail with its edge band. */
   thumbs: Record<string, string>;
   retakeShotId: string | null;
+  /** What a new book scan asks for next; null once it is under way. */
+  step: ScanStep | null;
   selectedPageId: string | null;
   /** null while OpenCV is loading, false in basic mode. */
   cvReady: boolean | null;
@@ -186,6 +193,8 @@ export class DraftSession {
   private captureChain: Promise<void> = Promise.resolve();
   /** Captures enqueued and not yet registered (or failed): close() waits until this is 0. */
   private capturesInFlight = 0;
+  /** Covers already photographed whose photo is not in the document yet: the next press is for the next step. */
+  private readonly claimedCovers = new Set<Cover>();
 
   // rendering runs one page at a time
   private readonly renderTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -265,6 +274,7 @@ export class DraftSession {
       busyPages: this.busyCache,
       thumbs: this.thumbCache,
       retakeShotId: this.retakeShotId,
+      step: scanStep(this.doc, this.claimedCovers),
       selectedPageId: this.selectedPageId,
       cvReady: this.cvReady,
       lastToast: this.lastToast,
@@ -479,6 +489,28 @@ export class DraftSession {
 
   // -------------------------------------------------------------- capture
 
+  /** The photo being taken now is the cover the scan asks for: returns which one, and asks for the next step at once. */
+  claimCover(): Cover | null {
+    const step = scanStep(this.doc, this.claimedCovers);
+    if (step === null || step === "pages" || this.closing) return null;
+    this.claimedCovers.add(step);
+    this.emit();
+    return step;
+  }
+
+  /** That cover's photo failed: ask for it again. */
+  releaseCover(cover: Cover): void {
+    if (this.claimedCovers.delete(cover)) this.emit();
+  }
+
+  /** The book is scanned without the cover that is asked for now. */
+  skipCover(): void {
+    const step = scanStep(this.doc, this.claimedCovers);
+    if (step === null || step === "pages" || this.closing) return;
+    this.doc = { ...this.doc, askCovers: this.doc.askCovers?.filter((c) => c !== step) };
+    this.touch();
+  }
+
   /**
    * Add a photo (camera or import). Runs through a serial queue, so pressing
    * Space repeatedly never interleaves two captures; the caller should not
@@ -488,15 +520,16 @@ export class DraftSession {
    * Rejects (after showing the toast) with ScannerQuotaError when the disk
    * is full, so the caller can stop.
    */
-  async addPhoto(blob: Blob, opts: { mode: ScanMode; bright: number }): Promise<void> {
+  async addPhoto(blob: Blob, opts: { mode: ScanMode; bright: number; cover?: Cover | null }): Promise<void> {
+    const cover = opts.cover ?? null; // from claimCover(): never a retake
     if (this.closing) throw new Error("This scan is closed.");
-    const retake = this.retakeShotId;
+    const retake = cover ? null : this.retakeShotId;
     if (retake) {
       this.retakeShotId = null; // the next photo after this one is a normal capture
       this.emit();
     }
     try {
-      const pages = await this.enqueueCapture(blob, opts.mode, opts.bright, retake, true);
+      const pages = await this.enqueueCapture(blob, opts.mode, opts.bright, retake, true, cover);
       await this.whenRendered(pages.map((p) => p.id));
     } catch (e) {
       if (retake && this.retakeShotId === null && this.doc.shots[retake] && !this.closing) {
@@ -511,6 +544,8 @@ export class DraftSession {
   async importFiles(files: FileList | File[], opts: { mode: ScanMode; bright?: number }): Promise<void> {
     const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
     if (!list.length || this.closing) return;
+    // One photo while a cover is asked for is that cover; several at once are the pages inside.
+    const cover = list.length === 1 ? this.claimCover() : null;
     this.toast(importToastText(list.length, false));
     const ids: string[] = [];
     let ok = 0;
@@ -518,7 +553,7 @@ export class DraftSession {
       // Leaving the draft: files not yet queued are not imported (close() waits only for queued ones).
       if (this.closing) break;
       try {
-        const pages = await this.enqueueCapture(f, opts.mode, opts.bright ?? 0, null, false);
+        const pages = await this.enqueueCapture(f, cover ? "sheet" : opts.mode, opts.bright ?? 0, null, false, cover);
         ids.push(...pages.map((p) => p.id));
         ok++;
       } catch (e) {
@@ -536,17 +571,19 @@ export class DraftSession {
     bright: number,
     retakeShotId: string | null,
     withToast: boolean,
+    cover: Cover | null,
   ): Promise<Page[]> {
     // The set of captures close() waits for is fixed when closing starts.
     if (this.closing) return Promise.reject(new Error("This scan is closed."));
     this.capturesInFlight++;
-    const registered = this.captureChain.then(() => this.registerShot(blob, mode, bright, retakeShotId, withToast));
+    const registered = this.captureChain.then(() => this.registerShot(blob, mode, bright, retakeShotId, withToast, cover));
     this.captureChain = registered.then(
       () => {
         this.capturesInFlight--;
       },
       () => {
         this.capturesInFlight--;
+        if (cover) this.releaseCover(cover);
       },
     );
     return registered;
@@ -558,12 +595,19 @@ export class DraftSession {
     bright: number,
     retakeShotId: string | null,
     withToast: boolean,
+    cover: Cover | null,
   ): Promise<Page[]> {
     // Only a disposed session refuses: close() waits for queued photos, which
     // register while closing (their pages stay unrendered, w = null, and
     // render on the next open).
     if (this.closed) throw new Error("This scan is closed.");
     const id = newId();
+    const replaced = retakeShotId ? this.doc.shots[retakeShotId] : undefined;
+    if (replaced?.cover) {
+      // a cover stays a cover, whatever the camera is set to for the pages inside
+      cover = replaced.cover;
+      mode = replaced.mode;
+    }
     let canvas: HTMLCanvasElement;
     let det: ReturnType<typeof detectShot>;
     try {
@@ -587,7 +631,7 @@ export class DraftSession {
 
     const rect = normRect(det.rect);
     const fold = mode === "book" ? clampNumber(det.fold ?? 0.5, FOLD_MIN, FOLD_MAX) : null;
-    const shot: Shot = { id, w: canvas.width, h: canvas.height, mode, rect, fold, tilt: det.tilt, detected: det.detected, auto: { rect, fold } };
+    const shot: Shot = { id, w: canvas.width, h: canvas.height, mode, rect, fold, tilt: det.tilt, detected: det.detected, auto: { rect, fold }, ...(cover ? { cover } : {}) };
     this.shotCache.set(id, canvas);
 
     const target =
@@ -610,12 +654,18 @@ export class DraftSession {
       if (dropOldShot) this.forgetShot(target);
       this.selectedPageId = pages[0].id;
     } else {
-      this.doc = { ...this.doc, shots: { ...this.doc.shots, [id]: shot }, pages: [...this.doc.pages, ...pages] };
+      this.doc = {
+        ...this.doc,
+        shots: { ...this.doc.shots, [id]: shot },
+        pages: insertPagesAt(this.doc.pages, insertIndexFor(this.doc, cover), pages),
+        ...(cover ? { askCovers: this.doc.askCovers?.filter((c) => c !== cover) } : {}),
+      };
+      if (cover) this.claimedCovers.delete(cover);
     }
     for (const p of pages) this.scheduleRender(p.id, 0);
     this.touch();
     if (!target && withToast) {
-      const t = captureToast({ mode, detected: det.detected, firstIndex: this.doc.pages.indexOf(pages[0]) });
+      const t = captureToast({ mode, detected: det.detected, firstIndex: this.doc.pages.indexOf(pages[0]), cover });
       this.toast(t.text, t.action, t.action ? pages[0].id : undefined);
     }
 
@@ -753,7 +803,8 @@ export class DraftSession {
     const shot = this.doc.shots[r.page.shotId];
     const entry: PendingDelete = {
       page: r.page,
-      index: r.index,
+      // a back cover comes back at the end, also when pages were added meanwhile
+      index: shot?.cover === "back" && r.index === r.pages.length ? Infinity : r.index,
       key: shot ? warpKey(shot, r.page.side) : "",
       timer: setTimeout(() => this.expireDelete(entry), UNDO_DELETE_MS),
     };

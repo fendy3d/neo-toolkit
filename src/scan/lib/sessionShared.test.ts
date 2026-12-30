@@ -7,6 +7,8 @@ import {
   cleanDraftName,
   clampNumber,
   coverThumbOrNull,
+  insertIndexFor,
+  scanStep,
   importToastText,
   insertPagesAt,
   LruCache,
@@ -321,5 +323,35 @@ describe("restoreDecision (undo delete)", () => {
     const again = [pg("l2", "s2", { side: "L" }), pg("r2", "s2", { side: "R" })];
     expect(restoreDecision(pg("l", "s2", { side: "L" }), book, again, warpKey(book, "L"))).toBe("drop");
     expect(restoreDecision(pg("l", "s2", { side: "L" }), book, [again[1]], warpKey(book, "L"))).toBe("restore");
+  });
+});
+
+describe("the covers of a book scan", () => {
+  const doc = (covers: (("front" | "back") | null)[], askCovers?: ("front" | "back")[]): DraftDoc => ({
+    v: 1,
+    filter: "enhanced",
+    camBright: 0,
+    margin: 0,
+    shots: Object.fromEntries(covers.map((c, i) => [`s${i}`, shot(`s${i}`, c ? { cover: c } : {})])),
+    pages: covers.map((_, i) => pg(`p${i}`, `s${i}`)),
+    ...(askCovers ? { askCovers } : {}),
+  });
+
+  test("front goes first, back goes last, other pages go before the back cover", () => {
+    expect(insertIndexFor(doc([null, null]), "front")).toBe(0);
+    expect(insertIndexFor(doc(["front", null]), "back")).toBe(2);
+    expect(insertIndexFor(doc(["front", "back"]), null)).toBe(1);
+    expect(insertIndexFor(doc(["front", null, "back"]), null)).toBe(2);
+    expect(insertIndexFor(doc(["back", null]), null)).toBe(2); // dragged away from the end
+    expect(insertIndexFor(doc([]), null)).toBe(0);
+  });
+
+  test("asks for front, back, then pages; a photo still being stored counts as taken", () => {
+    const none = new Set<"front" | "back">();
+    expect(scanStep(doc([]), none)).toBeNull(); // worksheets and older drafts
+    expect(scanStep(doc([], ["front", "back"]), none)).toBe("front");
+    expect(scanStep(doc([], ["front", "back"]), new Set(["front"] as const))).toBe("back");
+    expect(scanStep(doc(["front", "back"], []), none)).toBe("pages");
+    expect(scanStep(doc(["front", null, "back"], []), none)).toBeNull();
   });
 });

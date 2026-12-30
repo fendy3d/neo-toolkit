@@ -98,6 +98,7 @@ export default function ScanTool({ active, onOpenChange }: { active: boolean; on
       const iso = now.toISOString();
       const meta: DraftMeta = { id, name: defaultDraftName(mode, now), mode, pageCount: 0, coverThumb: null, createdAt: iso, updatedAt: iso };
       const doc: DraftDoc = { v: 1, filter: "enhanced", camBright: 0, margin: 0, shots: {}, pages: [] };
+      if (mode === "book") doc.askCovers = ["front", "back"];
       await store.putDraft({ id, meta, doc });
       await openDraft(id);
     });

@@ -4,6 +4,8 @@ import type { Rect } from "./scannerGeometry";
 
 export type ScanMode = "sheet" | "book";
 export type PageSide = "S" | "L" | "R";
+/** Which cover of a book a photo shows. */
+export type Cover = "front" | "back";
 export type ScanFilter = "original" | "enhanced" | "grey" | "bw";
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -21,6 +23,8 @@ export type Shot = {
   tilt?: number;
   detected: boolean;
   auto: { rect: Rect; fold: number | null };
+  /** Set on the photo of a book's cover. */
+  cover?: Cover;
 };
 
 export type Page = {
@@ -44,6 +48,8 @@ export type DraftDoc = {
   margin: number;
   shots: Record<string, Shot>;
   pages: Page[];
+  /** A new book scan: the covers still to be asked for, in order. Missing: covers are never asked for. */
+  askCovers?: Cover[];
 };
 
 export type DraftMeta = {

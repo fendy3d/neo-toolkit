@@ -8,6 +8,7 @@ import {
   MARGIN_MAX,
   MAX_COVER_CHARS,
   MAX_NAME_CHARS,
+  type Cover,
   type DraftDoc,
   type Page,
   type PageSide,
@@ -75,6 +76,29 @@ export class LruCache<V> {
 export function insertPagesAt(pages: Page[], at: number, add: Page[]): Page[] {
   const i = at < 0 || at > pages.length ? pages.length : at;
   return [...pages.slice(0, i), ...add, ...pages.slice(i)];
+}
+
+/**
+ * Where the page(s) of a new photo go: the front cover first, the back cover last, and every other page at
+ * the end but before the back cover (which is photographed second). A back cover that was dragged away from
+ * the end is an ordinary page.
+ */
+export function insertIndexFor(doc: DraftDoc, cover: Cover | null): number {
+  if (cover === "front") return 0;
+  let at = doc.pages.length;
+  if (cover === null) while (at > 0 && doc.shots[doc.pages[at - 1].shotId]?.cover === "back") at--;
+  return at;
+}
+
+/** What a book scan asks for next. "pages": the covers are done and nothing else was photographed yet. */
+export type ScanStep = Cover | "pages";
+
+/** The step to show; `claimed` = covers already photographed whose photo is still being stored. */
+export function scanStep(doc: DraftDoc, claimed: ReadonlySet<Cover>): ScanStep | null {
+  if (!doc.askCovers) return null;
+  const cover = doc.askCovers.find((c) => !claimed.has(c));
+  if (cover) return cover;
+  return doc.pages.some((p) => !doc.shots[p.shotId]?.cover) ? null : "pages";
 }
 
 /**
@@ -245,8 +269,10 @@ export function captureToast(o: {
   mode: ScanMode;
   detected: boolean;
   firstIndex: number;
+  cover?: Cover | null;
 }): { text: string; action?: "fix-crop" } {
   if (!o.detected) return { text: "Added, but no page edges were found. Fix the crop by hand.", action: "fix-crop" };
+  if (o.cover) return { text: o.cover === "front" ? "Front cover added" : "Back cover added" };
   const n = o.firstIndex + 1;
   return { text: o.mode === "book" ? `Pages ${n}–${n + 1} added` : `Page ${n} added` };
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { isTypingTarget, ownsArrowKeys } from "./lib/editorShared";
 import type { DraftSession } from "./lib/session";
 import { useSession } from "./lib/useSession";
+import { insertIndexFor } from "./lib/sessionShared";
 import { isShutterKey } from "./lib/scannerShared";
 import CameraView, { type CameraControl } from "./CameraView";
 import ExportDialog from "./ExportDialog";
@@ -160,9 +161,11 @@ export default function ScannerWorkspace({
   const pageInfo =
     shown === "edit"
       ? "" // the page editor says "Page N of M" itself
-      : pages.length
-        ? `Next photo becomes page ${pages.length + 1}`
-        : "";
+      : view.step === "front" || view.step === "back"
+        ? `Next photo becomes the ${view.step} cover`
+        : pages.length
+          ? `Next photo becomes page ${insertIndexFor(view.doc, null) + 1}`
+          : "";
 
   return (
     <div className="flex flex-col gap-3">

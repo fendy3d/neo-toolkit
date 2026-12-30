@@ -3,6 +3,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { detectLive } from "./lib/detect";
 import { loadOpenCv, type Cv } from "./lib/opencv";
 import type { DraftSession, SessionView } from "./lib/session";
+import type { ScanStep } from "./lib/sessionShared";
 import type { Pt } from "./lib/scannerGeometry";
 import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, steadyFold, type ScanMode } from "./lib/scannerShared";
 
@@ -23,6 +24,9 @@ type HwKey = "exposureCompensation" | "brightness";
 type ErrorKind = "blocked" | "none" | "busy" | "other";
 type Cam = { deviceId: string; label: string };
 type Live = { quad: Pt[]; fold: [Pt, Pt] | null };
+
+const STEPS: ScanStep[] = ["front", "back", "pages"];
+const STEP_TITLE: Record<ScanStep, string> = { front: "Front cover", back: "Back cover", pages: "Inside pages" };
 
 /** What the workspace needs from the camera: press the shutter, and know if there is a live picture. */
 export type CameraControl = { capture: () => boolean; isLive: () => boolean };
@@ -166,7 +170,11 @@ export default function CameraView({
   const hwFailedRef = useRef(false);
   const retakeClaim = useRef<string | null>(null); // the retake photo already pressed but not yet handed over
   const brightRef = useRef(view.doc.camBright);
-  const modeRef = useRef<ScanMode>(view.meta.mode);
+  // A cover is one page, whatever the pages inside are set to.
+  const retakeShot = view.retakeShotId ? view.doc.shots[view.retakeShotId] : undefined;
+  const coverStep = !retakeShot && view.step !== "pages" ? view.step : null;
+  const shotMode: ScanMode = retakeShot?.cover ? retakeShot.mode : coverStep ? "sheet" : view.meta.mode;
+  const modeRef = useRef<ScanMode>(shotMode); // for the outline
   const busyRef = useRef(view.busyPages.size > 0);
   const onRetakenRef = useRef(onRetaken);
 
@@ -181,7 +189,7 @@ export default function CameraView({
 
   // Latest values for the timers and key handler, which outlive a render.
   useEffect(() => {
-    modeRef.current = view.meta.mode;
+    modeRef.current = shotMode;
     busyRef.current = view.busyPages.size > 0;
     onRetakenRef.current = onRetaken;
   });
@@ -414,15 +422,17 @@ export default function CameraView({
       f.style.opacity = "0";
     }
     // Decided now: what this press means, whatever happens to the controls afterwards.
-    const mode = modeRef.current;
     const bright = hwCapRef.current && !hwFailedRef.current ? 0 : brightRef.current;
     const armed = session.getView().retakeShotId;
     const retakeTarget = armed !== null && retakeClaim.current === null ? armed : null;
     if (retakeTarget) retakeClaim.current = retakeTarget;
+    const cover = retakeTarget ? null : session.claimCover();
+    const mode: ScanMode = cover ? "sheet" : session.getView().meta.mode;
     // Photos are packed one after another, in the order they were pressed, and handed to the
     // session without waiting for it: the shutter never waits for processing.
     chainRef.current = chainRef.current
       .then(async () => {
+        let handedOver = false;
         try {
           const blob = frame && (await jpegOf(frame));
           if (!blob) {
@@ -434,14 +444,16 @@ export default function CameraView({
             const page = session.getView().doc.pages.find((p) => p.shotId === retakeTarget);
             if (page) session.startRetake(page.id);
           }
-          const retaking = session.getView().retakeShotId !== null; // the session takes the target in addPhoto
-          session.addPhoto(blob, { mode, bright }).then(
+          const retaking = !cover && session.getView().retakeShotId !== null; // the session takes the target in addPhoto
+          handedOver = true; // from here the session asks for the cover again if the photo fails
+          session.addPhoto(blob, { mode, bright, cover }).then(
             () => {
               if (retaking) onRetakenRef.current();
             },
             () => undefined, // the session already told the user (storage full, closed...)
           );
         } finally {
+          if (cover && !handedOver) session.releaseCover(cover);
           if (retakeTarget && retakeClaim.current === retakeTarget) retakeClaim.current = null;
         }
       })
@@ -470,6 +482,36 @@ export default function CameraView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {retakeIndex < 0 && view.step ? (
+        <div
+          role="status"
+          className="flex items-center gap-3 border-b border-[#E4E4E0] bg-[#EAF0FF] px-3.5 py-2.5 text-[#1A1A1E]"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs text-[#5E5E66]">Step {STEPS.indexOf(view.step) + 1} of {STEPS.length}</span>
+            <b className="block text-[17px]">{STEP_TITLE[view.step]}</b>
+            <span className="block text-[13px] text-[#5E5E66]">
+              {coverStep
+                ? `Put the ${coverStep} cover under the camera`
+                : view.meta.mode === "book"
+                  ? "Open the book at the first pages"
+                  : "Put the first page under the camera"}{" "}
+              and press Space.
+            </span>
+          </span>
+          {coverStep ? (
+            <button
+              type="button"
+              onClick={() => session.skipCover()}
+              aria-label={`Skip the ${coverStep} cover`}
+              className="rounded-[10px] border border-[#BDBDB6] bg-white px-2.5 py-1 text-[13px] font-medium text-[#1A1A1E] hover:bg-[#F6F6F4]"
+            >
+              Skip
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="relative min-h-[260px] flex-1 overflow-hidden bg-[#1B1A17] max-lg:aspect-[4/3] max-lg:flex-none">
         <video
           ref={videoRef}
@@ -578,10 +620,11 @@ export default function CameraView({
             <button
               key={m}
               type="button"
-              aria-pressed={view.meta.mode === m}
+              aria-pressed={shotMode === m}
+              disabled={coverStep !== null || !!retakeShot?.cover}
               onClick={() => session.setDraftMode(m)}
               className={`whitespace-nowrap rounded-[7px] px-3 py-1.5 text-sm font-medium ${
-                view.meta.mode === m ? "bg-white text-[#1A1A1E] shadow-[0_1px_2px_rgba(0,0,0,.08)]" : "text-[#5E5E66]"
+                shotMode === m ? "bg-white text-[#1A1A1E] shadow-[0_1px_2px_rgba(0,0,0,.08)]" : "text-[#5E5E66]"
               }`}
             >
               {m === "sheet" ? "Single page" : "Book spread"}
