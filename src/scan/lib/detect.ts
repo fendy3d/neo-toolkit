@@ -1,21 +1,19 @@
-// Page finding for the Scanner. Browser only. Behaviour ported from the
-// prototype's detectQuadSmall / findGutter / detectShot: OpenCV looks for the
-// page as a bright shape on the mat (Otsu), then falls back to edges. Without
-// OpenCV (basic mode) nothing is detected and the caller uses the default rect.
+// Page finding for the Scanner. Browser only: this file gets the pixels, ./pageDetect does the looking (plain
+// arithmetic, no OpenCV, a few milliseconds a picture). OpenCV is only asked when that finds nothing: its edge
+// finder can still make out a white sheet on a white desk.
 
-import {
-  defaultRect,
-  orderQuad,
-  outSize,
-  foldPoints,
-  rectFromQuad,
-  rectQuad,
-  type Pt,
-  type Rect,
-} from "./scannerGeometry";
-import { pickFold, type Fold, type ScanMode } from "./scannerShared";
+import { defaultRect, orderQuad, foldPoints, normRect, rectFromQuad, rectQuad, type Pt, type Rect } from "./scannerGeometry";
+import { type Fold, type ScanMode } from "./scannerShared";
 import type { Cv } from "./opencv";
-import { smallCanvas, warpQuadJs } from "./imaging";
+import { smallCanvas } from "./imaging";
+import { findPage, findSpreadFold } from "./pageDetect";
+
+/** The picture is looked at this many pixels across: for a photo, and for every live frame. */
+const SHOT_LOOK = 480;
+const LIVE_LOOK = 256;
+/** The fold is looked for in a copy this many pixels across. */
+const SHOT_FOLD = 900;
+const LIVE_FOLD = 512;
 
 type Deletable = { delete(): void };
 
@@ -69,9 +67,8 @@ function findBest(cv: Cv, mask: Deletable, minA: number, maxA: number): Best | n
   return best;
 }
 
-/** Corner quad (TL, TR, BR, BL, in `small` pixels) of the page in a small copy of the photo, or null. */
-export function detectQuad(small: HTMLCanvasElement, cv: Cv | null): Pt[] | null {
-  if (!cv) return null;
+/** Corner quad (TL, TR, BR, BL, in `small` pixels) of the page in a small copy of the photo, by its edges, or null. */
+function edgeQuad(small: HTMLCanvasElement, cv: Cv): Pt[] | null {
   const mats: Deletable[] = [];
   const own = <T extends Deletable>(m: T): T => {
     mats.push(m);
@@ -83,40 +80,47 @@ export function detectQuad(small: HTMLCanvasElement, cv: Cv | null): Pt[] | null
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
     cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
     const area = small.width * small.height;
-    const minA = area * 0.1;
-    const maxA = area * 0.97;
     const k = own(cv.Mat.ones(5, 5, cv.CV_8U));
-    // 1) bright page on a darker background (the CZUR mat)
-    const t = own(new cv.Mat());
-    cv.threshold(gray, t, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
-    cv.morphologyEx(t, t, cv.MORPH_OPEN, k);
-    cv.morphologyEx(t, t, cv.MORPH_CLOSE, k);
-    let best = findBest(cv, t, minA, maxA);
-    // 2) fall back to edges (page on a light or busy desk)
-    if (!best) {
-      const e = own(new cv.Mat());
-      cv.Canny(gray, e, 40, 120);
-      cv.dilate(e, e, k);
-      best = findBest(cv, e, minA, maxA);
-    }
+    const e = own(new cv.Mat());
+    cv.Canny(gray, e, 40, 120);
+    cv.dilate(e, e, k);
+    const best = findBest(cv, e, area * 0.1, area * 0.97);
     return best ? orderQuad(best.pts) : null;
   } finally {
     for (const m of mats) m.delete();
   }
 }
 
+function pixels(c: HTMLCanvasElement): Uint8ClampedArray {
+  return c.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data;
+}
+
+const scaled = (r: Rect, k: number): Rect => ({ cx: r.cx * k, cy: r.cy * k, w: r.w * k, h: r.h * k, a: r.a });
+
+/** The page in a picture, in that picture's own pixels, or null. */
+function pageRect(src: HTMLCanvasElement | HTMLVideoElement, look: number, cv: Cv | null): Rect | null {
+  const { c, k } = smallCanvas(src, look);
+  const found = findPage(pixels(c), c.width, c.height);
+  if (found) return normRect(scaled(found.rect, 1 / k));
+  if (!cv) return null;
+  try {
+    const big = smallCanvas(src, 900);
+    const q = edgeQuad(big.c, cv);
+    return q && rectFromQuad(q.map((p) => ({ x: p.x / big.k, y: p.y / big.k })));
+  } catch (e) {
+    console.warn("page detection by edges failed", e);
+    return null;
+  }
+}
+
+function foldIn(src: HTMLCanvasElement | HTMLVideoElement, rect: Rect, look: number): Fold {
+  const { c, k } = smallCanvas(src, look);
+  return findSpreadFold(pixels(c), c.width, c.height, scaled(rect, k));
+}
+
 /** Where an open book folds, from the line that runs down the flattened spread. */
 export function findFold(src: HTMLCanvasElement, rect: Rect): Fold {
-  const { c, k } = smallCanvas(src, 900);
-  const q = rectQuad(rect).map((p) => ({ x: p.x * k, y: p.y * k }));
-  const os = outSize(q);
-  const w = 360;
-  const h = Math.min(800, Math.max(60, Math.round((w * os.H) / os.W)));
-  const flat = warpQuadJs(c, q, w, h);
-  const d = flat.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
-  const gray = new Uint8Array(w * h);
-  for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
-  return pickFold(gray, w, h);
+  return foldIn(src, rect, SHOT_FOLD);
 }
 
 /** Detect the page in a full-size photo. Falls back to the default rectangle when nothing is found. */
@@ -125,42 +129,25 @@ export function detectShot(
   mode: ScanMode,
   cv: Cv | null,
 ): { rect: Rect; detected: boolean; fold: number | null; tilt: number } {
-  const { c, k } = smallCanvas(src, 900);
-  let q: Pt[] | null = null;
-  try {
-    q = detectQuad(c, cv);
-  } catch (e) {
-    console.warn("page detection failed", e);
-  }
-  const rect = q ? rectFromQuad(q.map((p) => ({ x: p.x / k, y: p.y / k }))) : defaultRect(src.width, src.height);
-  return { rect, detected: !!q, ...(mode === "book" ? findFold(src, rect) : { fold: null, tilt: 0 }) };
+  const found = pageRect(src, SHOT_LOOK, cv);
+  const rect = found ?? defaultRect(src.width, src.height);
+  return { rect, detected: !!found, ...(mode === "book" ? findFold(src, rect) : { fold: null, tilt: 0 }) };
 }
 
 /**
- * Detect the page in a live video frame (640 px copy). Quad in video pixels, plus the fold line for books,
- * steadied by `steady` over the last few frames.
+ * Detect the page in a live video frame. Rectangle in video pixels, plus the fold line for books; `steady` keeps
+ * both from trembling between frames. Needs no OpenCV, so the outline is there from the first frame.
  */
 export function detectLive(
   video: HTMLVideoElement,
   mode: ScanMode,
-  cv: Cv | null,
-  steady: (f: Fold) => Fold,
+  steady: { rect: (r: Rect | null) => Rect | null; fold: (f: Fold) => Fold },
 ): { quad: Pt[]; fold: [Pt, Pt] | null } | null {
-  if (!cv || !video.videoWidth) return null;
-  const { c, k } = smallCanvas(video, 640);
-  let q: Pt[] | null = null;
-  try {
-    q = detectQuad(c, cv);
-  } catch {
-    return null;
-  }
-  if (!q) return null;
-  const smallRect = rectFromQuad(q);
-  const rect = rectFromQuad(q.map((p) => ({ x: p.x / k, y: p.y / k })));
-  const f = mode === "book" ? steady(findFold(c, smallRect)) : null;
-  return {
-    quad: rectQuad(rect),
-    // the fold is found on the small copy: it only needs a coarse brightness profile
-    fold: f && foldPoints(rect, f.fold, f.tilt),
-  };
+  if (!video.videoWidth) return null;
+  const seen = pageRect(video, LIVE_LOOK, null);
+  const rect = steady.rect(seen);
+  if (!seen || !rect) return null;
+  // the fold is read where the page is in this very frame, and drawn on the steadied rectangle
+  const f = mode === "book" ? steady.fold(foldIn(video, seen, LIVE_FOLD)) : null;
+  return { quad: rectQuad(rect), fold: f && foldPoints(rect, f.fold, f.tilt) };
 }

@@ -15,6 +15,7 @@ import {
   pdfPagePlacement,
   pickFold,
   steadyFold,
+  steadyRect,
   rotateStrokes,
   timeAgo,
   zipEntryName,
@@ -104,6 +105,24 @@ describe("scannerShared", () => {
       [0.45, 0.45].map(at);
       expect(steady({ fold: 0.45, tilt: 0.45 / 100 })).toEqual({ fold: 0.45, tilt: 0.45 / 100 });
     });
+  });
+
+  test("the live outline stays put while the page lies still and jumps when it moves", () => {
+    const steady = steadyRect();
+    const page = { cx: 400, cy: 300, w: 500, h: 350, a: 0.02 };
+    expect(steady(page)).toEqual(page);
+    // readings a pixel or two apart: the outline moves by less than they do
+    const nudged = steady({ ...page, cx: 402, w: 498 })!;
+    expect(nudged.cx).toBeGreaterThan(400);
+    expect(nudged.cx).toBeLessThan(401);
+    // the book is pushed aside: no lag
+    const moved = { ...page, cx: 460 };
+    expect(steady(moved)).toEqual(moved);
+    const turned = { ...page, cx: 460, a: 0.1 };
+    expect(steady(turned)).toEqual(turned);
+    // nothing on the mat, then a page again
+    expect(steady(null)).toBeNull();
+    expect(steady(page)).toEqual(page);
   });
 
   test("paper colour from bright pixels", () => {

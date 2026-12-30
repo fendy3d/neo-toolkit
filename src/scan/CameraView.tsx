@@ -1,11 +1,11 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { detectLive } from "./lib/detect";
-import { loadOpenCv, type Cv } from "./lib/opencv";
+import { loadOpenCv } from "./lib/opencv";
 import type { DraftSession, SessionView } from "./lib/session";
 import type { ScanStep } from "./lib/sessionShared";
 import type { Pt } from "./lib/scannerGeometry";
-import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, steadyFold, type ScanMode } from "./lib/scannerShared";
+import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, steadyFold, steadyRect, type ScanMode } from "./lib/scannerShared";
 
 // The live camera: picks the camera (the CZUR when plugged in), shows a live
 // outline of the page it sees, and takes the photo on Space or the shutter
@@ -13,7 +13,7 @@ import { BRIGHT_MAX, BRIGHT_MIN, CAMERA_LABEL_RE, gammaFor, steadyFold, type Sca
 // press is never held up.
 
 const CAM_KEY = "scanner.cam";
-const LIVE_MS = 420;
+const LIVE_MS = 120; // finding the page takes a few milliseconds, so the outline can follow the hand
 const FILTER_ID = "scanner-cam-gamma";
 const LOW_RES_SIDE = 2500; // a camera picture smaller than this is too coarse for a good A4 scan
 const CAPTURE_FAILED_TEXT = "That photo could not be captured. Try again.";
@@ -163,7 +163,6 @@ export default function CameraView({
   const seqRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const brightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cvRef = useRef<Cv | null>(null);
   // Hardware or software brightness is decided once per stream from what the camera offers, never from
   // whether an apply has finished yet; a failed hardware apply switches later photos to software.
   const hwCapRef = useRef<{ key: HwKey; range: Range } | null>(null);
@@ -194,14 +193,9 @@ export default function CameraView({
     onRetakenRef.current = onRetaken;
   });
 
+  // The outline needs no OpenCV; loading it here has it ready for the first photo's pages.
   useEffect(() => {
-    let alive = true;
-    void loadOpenCv().then((cv) => {
-      if (alive) cvRef.current = cv;
-    });
-    return () => {
-      alive = false;
-    };
+    void loadOpenCv();
   }, []);
 
   // ------------------------------------------------------------- live overlay
@@ -219,7 +213,7 @@ export default function CameraView({
 
   const startLive = useCallback(() => {
     stopLive();
-    const steady = steadyFold();
+    const steady = { rect: steadyRect(), fold: steadyFold() };
     timerRef.current = setInterval(() => {
       const v = videoRef.current;
       const o = overlayRef.current;
@@ -231,7 +225,7 @@ export default function CameraView({
       }
       let live: Live | null = null;
       try {
-        live = detectLive(v, modeRef.current, cvRef.current, steady);
+        live = detectLive(v, modeRef.current, steady);
       } catch {
         live = null;
       }
